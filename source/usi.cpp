@@ -160,7 +160,9 @@ void USIEngine::init_search_update_listeners() {
     engine.set_on_update_full(
       [this](const auto& i) { on_update_full(i, engine.get_options()["UCI_ShowWDL"]); });
 #else
-    engine.set_on_update_full([](const auto& i) { on_update_full(i); });
+    // ⚠ Engineは探索中でもUSIEngineより長く生存しうるので、thisをキャプチャしてはならない。
+    engine.set_on_update_full(
+      [&engine = engine](const auto& i) { on_update_full(i, engine.win_rate_coef()); });
 #endif
 #if !STOCKFISH
     engine.set_on_update_string([](const auto& i) { on_update_string(i); });
@@ -806,7 +808,7 @@ void USIEngine::bench(std::istream& args) {
 #if STOCKFISH
         on_update_full(i, options["UCI_ShowWDL"]);
 #else
-        on_update_full(i);
+        on_update_full(i, engine.win_rate_coef());
 #endif
     });
 
@@ -889,7 +891,8 @@ void USIEngine::bench(std::istream& args) {
 #if STOCKFISH
     engine.set_on_update_full([&](const auto& i) { on_update_full(i, options["UCI_ShowWDL"]); });
 #else
-    engine.set_on_update_full([&](const auto& i) { on_update_full(i); });
+    engine.set_on_update_full(
+      [&engine = engine](const auto& i) { on_update_full(i, engine.win_rate_coef()); });
 #endif
 }
 
@@ -1256,9 +1259,11 @@ int win_rate_model(Value v, const Position& pos) {
 
 
 // Score構造体の内容をUSI形式のscoreとして出力する。
-std::string USIEngine::format_score(const Score& s) {
 #if STOCKFISH
+std::string USIEngine::format_score(const Score& s) {
     constexpr int TB_CP = 20000;
+#else
+std::string USIEngine::format_score(const Score& s, int winRateCoef) {
 #endif
     const auto    format =
       overload{[](Score::Mate mate) -> std::string {
@@ -1275,9 +1280,18 @@ std::string USIEngine::format_score(const Score& s) {
                    return std::string("cp ") + std::to_string((tb.win ? TB_CP : -TB_CP) - tb.plies);
                },
 #endif
+#if STOCKFISH
                [](Score::InternalUnits units) -> std::string {
                    return std::string("cp ") + std::to_string(units.value);
                }};
+#else
+               // 📝 USIには勝率を送る書式がないので、GUIが読み取れるよう勝率も"cp"で出力する。
+               [winRateCoef](Score::InternalUnits units) -> std::string {
+                   return std::string("cp ")
+                        + std::to_string(winRateCoef ? cp_to_win_rate(units.value, winRateCoef)
+                                                     : units.value);
+               }};
+#endif
 
     return s.visit(format);
 }
@@ -1504,7 +1518,7 @@ void USIEngine::on_update_no_moves(const Engine::InfoShort& info) {
 #if STOCKFISH
 void USIEngine::on_update_full(const Engine::InfoFull& info, bool showWDL) {
 #else
-void USIEngine::on_update_full(const Engine::InfoFull& info) {
+void USIEngine::on_update_full(const Engine::InfoFull& info, int winRateCoef) {
 #endif
     std::stringstream ss;
 
@@ -1523,8 +1537,8 @@ void USIEngine::on_update_full(const Engine::InfoFull& info) {
     if (info.selDepth)
         ss << " seldepth " << info.selDepth;
 
-    ss << " multipv " << info.multiPV             //
-       << " score " << format_score(info.score);  //
+    ss << " multipv " << info.multiPV                          //
+       << " score " << format_score(info.score, winRateCoef);  //
 #endif
 
     if (!info.bound.empty())
@@ -1580,6 +1594,14 @@ void USIEngine::on_update_string(std::string_view info) { sync_cout << "info str
 // cpからValueへ。to_cp()の逆変換。
 Value USIEngine::cp_to_value(int v) {
     return Value((std::abs(v) < VALUE_MATE_IN_MAX_PLY) ? (NormalizeToPawnValue * v / 100) : v);
+}
+
+// 評価値(cp)を勝率に換算する。千分率で、0～1000を返す。
+int USIEngine::cp_to_win_rate(int cp, int coef) {
+    // 係数が極端に小さい時もexp()が無限大にならないようにする。(-ffast-mathは無限大を想定しない)
+    const double x = std::min(-double(cp) / coef, 100.0);
+
+    return int(0.5 + 1000 / (1 + std::exp(x)));
 }
 
 

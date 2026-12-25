@@ -261,6 +261,12 @@ public:
 	// 通常探索以外の基底Engine実装は0を返す。
     virtual int get_hashfull(int maxAge = 0) const = 0;
 
+#if !STOCKFISH
+    // 評価値を勝率に換算して出力する時の係数。0なら換算せず、評価値のまま出力する。
+    // 💡 読み筋を出力するたびに、探索スレッドから呼び出される。
+    virtual int win_rate_coef() const { return 0; }
+#endif
+
 	// (探索中の)現在の局面のsfen文字列を返す。
     virtual std::string sfen() const = 0;
 

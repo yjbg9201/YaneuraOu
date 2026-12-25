@@ -6,6 +6,7 @@
 #if defined (YANEURAOU_ENGINE)
 
 #include <array>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <string_view>
@@ -82,6 +83,9 @@ class YaneuraOuEngine: public Engine {
 	// 置換表の使用率を返す。
     virtual int get_hashfull(int maxAge = 0) const override;
 
+    // 評価値を勝率に換算して出力する時の係数。
+    virtual int win_rate_coef() const override { return winRateCoef; }
+
     // USI拡張コマンド "qsearch_psv" の実体。
     // .psv(PsvRecord列)の各局面をqsearch PVのleaf nodeで置換して書き出す。
     virtual bool qsearch_psv(const std::string& inputPath,
@@ -118,6 +122,10 @@ class YaneuraOuEngine: public Engine {
 
     // Worker間で共有する探索オプション。
     Search::SearchOptions searchOptions;
+
+    // options["WinRateCoef"]の設定値。
+    // 📝 読み筋を出力するたびにoptionsを名前で検索すると、換算そのものより時間がかかる。
+    std::atomic_int winRateCoef{0};
 
     // Worker間で共有するが、別EngineのSPSA設定とは独立したreductions表。
     std::array<int, MAX_MOVES> reductions{};

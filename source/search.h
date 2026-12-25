@@ -518,7 +518,7 @@ struct InfoFull: InfoShort {
     usize multiPV;
 
 #if STOCKFISH
-    // 💡勝率はやねうら王では使わない
+    // 💡WDLはやねうら王では使わない。勝率への換算は、USIEngineが出力時に行う。
     std::string_view wdl;
 #endif
 
