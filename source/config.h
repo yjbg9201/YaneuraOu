@@ -469,6 +469,12 @@ constexpr int POSITION_HISTORY_SIZE = 512;
 #if defined(USER_ENGINE)
 	//#define USE_EVAL
 	//#define EVAL_MATERIAL
+
+	// 宣言ソルバの置換表が、別の局面を同じ局面と取り違えて誤った証明を出さないように、
+	// 局面のhash keyを128bitにする。
+	#if !defined(HASH_KEY_BITS)
+		#define HASH_KEY_BITS 128
+	#endif
 #endif
 
 // --------------------

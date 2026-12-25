@@ -562,7 +562,22 @@ endif
 
 ifeq ($(YANEURAOU_EDITION),USER_ENGINE)
 	SOURCES += \
-		engine/user-engine/user-search.cpp
+		engine/user-engine/user-search.cpp \
+		engine/user-engine/nyugyoku/command.cpp \
+		engine/user-engine/nyugyoku/dfpn.cpp \
+		engine/user-engine/nyugyoku/mutants.cpp \
+		engine/user-engine/nyugyoku/position_search.cpp \
+		engine/user-engine/nyugyoku/proof_check.cpp \
+		engine/user-engine/nyugyoku/random_position.cpp \
+		engine/user-engine/nyugyoku/ref_search.cpp \
+		engine/user-engine/nyugyoku/ref_shogi.cpp \
+		engine/user-engine/nyugyoku/solve_command.cpp \
+		engine/user-engine/nyugyoku/stage1_tests.cpp \
+		engine/user-engine/nyugyoku/stage2_truth.cpp \
+		engine/user-engine/nyugyoku/stage3_tests.cpp \
+		engine/user-engine/nyugyoku/stage4_compare.cpp \
+		engine/user-engine/nyugyoku/stage4_tests.cpp \
+		engine/user-engine/nyugyoku/transposition.cpp
 endif
 
 

@@ -18,6 +18,7 @@
 #include "../../extra/all.h"
 #include "../../extra/generic_numa.h"
 #include "../../extra/generic_worker.h"
+#include "nyugyoku/command.h"
 
 namespace YaneuraOu {
 
@@ -95,9 +96,8 @@ class UserEngine : public Engine {
         options.add("HogeOption", Option("hogehoge"));
     }
 
-    void user(std::istringstream&) override {
-        sync_cout << "UserEngine::user_cmd" << sync_endl;
-    }
+    // 宣言ソルバの検証コマンド。一覧は"user help"で出力する。
+    void user(std::istringstream& is) override { Nyugyoku::user_command(is); }
 
     // Engine派生クラスでは必須。ここで汎用プールとWorkerを用意する。
     void resize_threads() override {
