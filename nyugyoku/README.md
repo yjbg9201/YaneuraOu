@@ -8,6 +8,7 @@
 | 3 | df-pnと置換表 | [REPORT-stage3.md](REPORT-stage3.md) |
 | 4 | 3方式、下限による枝刈り、絞り込み | [REPORT-stage4.md](REPORT-stage4.md) |
 | 5 | 通常エンジンとの連携、方針A/B、実戦の記録 | [REPORT-stage5.md](REPORT-stage5.md) |
+| 検討 | 通常エンジンに、詰みより宣言を選ばせる試作（本体には未採用） | [STUDY-prefer-declaration.md](STUDY-prefer-declaration.md) |
 
 ## 対局で使う
 
