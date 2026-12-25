@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "proposition.h"
 #include "ref_shogi.h"
@@ -34,6 +35,9 @@ struct ProofCheck {
 //  - 残り手数がdから始まり、1往復ごとに2以上減る。したがって、経路に同じ局面が2回現れない
 ProofCheck check_proof(const Board& root, YaneuraOu::Nyugyoku::Mode mode, int d, const YaneuraOu::Nyugyoku::Proof& proof,
                        const DeclarationNeeds& needs = {}, const YaneuraOu::Nyugyoku::History* history = nullptr);
+
+// 証明木から、相手が最も長く粘る手順を取り出す。宣言で終わるなら、最後に"win"を付ける。(詰みで終わるなら付けない)
+std::vector<std::string> longest_line(Board b, const YaneuraOu::Nyugyoku::Proof& proof);
 
 }  // namespace RefShogi
 

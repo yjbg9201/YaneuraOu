@@ -14,46 +14,6 @@
 
 namespace YaneuraOu::Nyugyoku {
 
-namespace {
-
-// 証明木から、相手が最も長く粘る手順を取り出す。
-std::string principal_line(RefShogi::Board b, const Proof& proof) {
-    const RefShogi::Side us = b.turn;
-    std::string          line;
-    const auto           play = [&](const RefShogi::Move& m) {
-        line += " " + RefShogi::to_usi(m);
-        b = RefShogi::apply(b, m);
-    };
-    for (auto step = proof.find(RefShogi::to_sfen(b)); step != proof.end(); step = proof.find(RefShogi::to_sfen(b)))
-    {
-        for (const auto& m : RefShogi::legal_moves(b))
-            if (RefShogi::to_usi(m) == step->second.move)
-            {
-                play(m);
-                break;
-            }
-        const auto replies = RefShogi::legal_moves(b);
-        if (replies.empty())
-            return line + " (詰み)";
-        const RefShogi::Move* longest = nullptr;
-        int                   d       = -1;
-        for (const auto& m : replies)
-        {
-            const auto next = proof.find(RefShogi::to_sfen(RefShogi::apply(b, m)));
-            const int  left = next == proof.end() ? 0 : next->second.d;
-            if (left > d)
-            {
-                d       = left;
-                longest = &m;
-            }
-        }
-        play(*longest);
-    }
-    return line + (RefShogi::can_declare(b, us) ? " (宣言)" : " (続きがない)");
-}
-
-}  // namespace
-
 bool solve_one(const Args& args) {
     // 例 : user solve d=4 +R+B5GK/2+P+P+P1SGS/9/9/9/9/9/9/4k4 b R6Pb2g2s4n4l9p 1
     const int       d_max = int(args.num("d", 6));
@@ -118,7 +78,10 @@ bool solve_one(const Args& args) {
             continue;
         }
         const auto checked = RefShogi::check_proof(b, mode, r.d, proof);
-        sync_cout << "  読み筋 :" << principal_line(b, proof) << "\n  証明木 : ORノード " << checked.or_nodes << " , 応手 "
+        std::string line;
+        for (const auto& move : RefShogi::longest_line(b, proof))
+            line += " " + move;
+        sync_cout << "  読み筋 :" << line << "\n  証明木 : ORノード " << checked.or_nodes << " , 応手 "
                   << checked.replies << " , 独立した検査 " << (checked.ok ? "合格" : "不合格 " + checked.error) << sync_endl;
 
         const std::string path = args.str("proof");

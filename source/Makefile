@@ -564,8 +564,11 @@ ifeq ($(YANEURAOU_EDITION),USER_ENGINE)
 	SOURCES += \
 		engine/user-engine/user-search.cpp \
 		engine/user-engine/nyugyoku/command.cpp \
+		engine/user-engine/nyugyoku/declaration_engine.cpp \
 		engine/user-engine/nyugyoku/dfpn.cpp \
+		engine/user-engine/nyugyoku/game_record.cpp \
 		engine/user-engine/nyugyoku/mutants.cpp \
+		engine/user-engine/nyugyoku/player.cpp \
 		engine/user-engine/nyugyoku/position_search.cpp \
 		engine/user-engine/nyugyoku/proof_check.cpp \
 		engine/user-engine/nyugyoku/random_position.cpp \
@@ -577,7 +580,9 @@ ifeq ($(YANEURAOU_EDITION),USER_ENGINE)
 		engine/user-engine/nyugyoku/stage3_tests.cpp \
 		engine/user-engine/nyugyoku/stage4_compare.cpp \
 		engine/user-engine/nyugyoku/stage4_tests.cpp \
-		engine/user-engine/nyugyoku/transposition.cpp
+		engine/user-engine/nyugyoku/stage5_tests.cpp \
+		engine/user-engine/nyugyoku/transposition.cpp \
+		engine/user-engine/nyugyoku/usi_process.cpp
 endif
 
 

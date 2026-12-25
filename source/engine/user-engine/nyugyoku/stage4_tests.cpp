@@ -57,7 +57,7 @@ bool test_shortage(const Args& args) {
 
     Checker value("不足分が、独立に計算した値と一致"), zero("宣言できる局面の下限は0"), own("宣言側の1手で減る下限は1まで"),
       other("相手側の1手で、下限は減らない");
-    std::atomic<u64> moves{0}, by_pieces{0}, by_king{0}, by_ten{0}, near{0};
+    std::atomic<u64> moves{0}, by_pieces{0}, by_king{0}, by_ten{0}, almost{0};
 
     parallel_for(rows.size() + count, threads, [&](usize i, int) {
         thread_local auto pos = std::make_unique<Position>();
@@ -77,7 +77,7 @@ bool test_shortage(const Args& args) {
             value.expect(same(before[c], reference_shortage(b, c == BLACK ? RefShogi::SENTE : RefShogi::GOTE)), sfen);
         if (rule27.satisfied(*pos))
             zero.expect(before[us].min_moves() == 0, sfen);
-        near += before[us].min_moves() <= 2;
+        almost += before[us].min_moves() <= 2;
 
         for (Move m : MoveList<LEGAL_ALL>(*pos))
         {
@@ -99,7 +99,7 @@ bool test_shortage(const Args& args) {
         }
     });
     sync_cout << "  局面 " << rows.size() + count << " , 指し手 " << moves << " , 枚数の不足が1減る手 " << by_pieces
-              << " , 玉の段が1進む手 " << by_king << " , 点数の不足が10減る手 " << by_ten << " , 下限が2以下の局面 " << near << sync_endl;
+              << " , 玉の段が1進む手 " << by_king << " , 点数の不足が10減る手 " << by_ten << " , 下限が2以下の局面 " << almost << sync_endl;
     bool ok = true;
     for (const Checker* c : {&value, &zero, &own, &other})
         ok &= c->report();

@@ -1,9 +1,72 @@
-# 宣言ソルバ（段階1〜段階4）
+# 宣言ソルバ
 
-入玉宣言ソルバの仕様書（初稿、2026-12-25）のうち、段階1（基盤の確認）、段階2（参照実装と正解データ）、段階3（df-pnと置換表）、段階4（3方式、下限による枝刈り、絞り込み）の実装。
-結果は [REPORT.md](REPORT.md)（段階1・2）、[REPORT-stage3.md](REPORT-stage3.md)、[REPORT-stage4.md](REPORT-stage4.md) にまとめた。やねうら王のコミット `78a977e` を土台にしている。
+入玉宣言ソルバの仕様書（初稿、2026-12-25）の段階1〜5の実装。やねうら王のコミット `78a977e` を土台にしている。
 
-## 使い方
+| 段階 | 内容 | 結果 |
+|---|---|---|
+| 1・2 | 基盤の確認、参照実装と正解データ | [REPORT.md](REPORT.md) |
+| 3 | df-pnと置換表 | [REPORT-stage3.md](REPORT-stage3.md) |
+| 4 | 3方式、下限による枝刈り、絞り込み | [REPORT-stage4.md](REPORT-stage4.md) |
+| 5 | 通常エンジンとの連携、方針A/B、実戦の記録 | [REPORT-stage5.md](REPORT-stage5.md) |
+
+## 対局で使う
+
+ビルドしてできる `nyugyoku/build/nyugyoku-engine` は、対局用のUSIエンジンである。毎手番、宣言ソルバで調べ、証明できなければ、別プロセスの通常エンジン（無改造のやねうら王）に任せる。
+
+将棋のGUIに登録し、少なくとも `NormalEngine` に通常エンジンの実行ファイルを指定する。
+
+| 設定 | 内容 | 既定 |
+|---|---|---|
+| `NormalEngine` | 通常エンジンの実行ファイル | なし |
+| `NormalEngineOptions` | 通常エンジンに渡す設定。`EvalDir=eval;FV_SCALE=24` のように `;` で区切る | なし |
+| `Threads`、`USI_Hash` | 通常エンジンにそのまま渡す。宣言ソルバは1スレッドで動く | 4、1024 |
+| `NyugyokuPolicy` | 方針。`A` は通常モードの証明を採用して詰みも受け入れ、`B` は採用せず宣言を狙い続ける | `A` |
+| `NyugyokuMaxDepth` | 残り手数 d の上限 | 8 |
+| `NyugyokuTime` | 1手あたり、ソルバに使う時間の上限（ミリ秒）。1手に使える時間の目安の半分も超えない | 3000 |
+| `NyugyokuStrictPercent` | そのうち、厳格モードに割り当てる割合（%） | 70 |
+| `NyugyokuHash` | ソルバの置換表（MB） | 256 |
+| `NyugyokuLog` | 記録（JSON Lines）の出力先 | なし |
+| `MaxMovesToDraw` | この手数で引き分けになる規定があるときの手数。0なら規定なし。通常エンジンにも渡す | 0 |
+
+- ソルバが使った時間は、通常エンジンに渡す持ち時間から差し引く。
+- 通常エンジンが落ちたら、1度だけ起動し直す。それでも動かなければ、合法手を1つ返す（記録の出所は `fallback`）。
+- d=8 以上では、先に宣言側の手を `camp_to_plus` に絞って探し、証明できなければ、絞らずに調べ直す。
+- 先読み（ponder）はしない。
+
+### 記録と集計
+
+`NyugyokuLog` のファイルを渡すと、詰み勝ちの頻度などを集計する。
+
+```bash
+python3 nyugyoku/scripts/summarize.py 記録.jsonl
+```
+
+審判つきで対局させ、開始局面の一覧から記録を集めるには、次のようにする（`pip install cshogi` が必要）。`--policy B` に変え、`--starts` に `resultA/fallen.tsv` を渡すと、通常モードに落ちた局面から方針Bで指し継ぐ。`--policy none` なら、比較の基準として、宣言ソルバを使わずに指す。
+
+```bash
+python3 nyugyoku/scripts/match.py --normal ./YaneuraOu --normal-options "EvalDir=eval;FV_SCALE=24" --starts nyugyoku/testdata/starts_natural.tsv --out resultA --policy A
+```
+
+```bash
+python3 nyugyoku/scripts/summarize.py --compare resultA/games.jsonl resultB/games.jsonl
+```
+
+開始局面の一覧は、`scripts/gather_entries.py` で、手元のエンジンの自己対局からも集められる。
+
+記録の項目:
+
+| 項目 | 意味 |
+|---|---|
+| `type` | `move` は毎手番、`game` は対局ごとの記録 |
+| `game`、`ply`、`sfen` | 対局の番号、何手目か、指す前の局面 |
+| `entry` | 入口判定を満たしたか |
+| `strict`、`normal` | 厳格・通常モードの結果。`result` は `proven`（証明）・`disproven`（反証）・`unknown`（不明）。`d`、`nodes`、`ms` は残り手数、ノード数、時間。調べていなければ `null` |
+| `move`、`source` | 指した手と出所。`declare`（宣言）、`strict`、`normal`、`saved_strict`・`saved_normal`（保存した証明木）、`engine`（通常エンジン） |
+| `proof_d`、`mate` | 採用した証明の残り手数、指した手で相手の合法手がなくなったか |
+| `end`（対局ごと） | 終局の種類。`declaration`（宣言勝ち）、`mate`（詰み勝ち）、`other`（その他） |
+| `fell_to_normal`、`returned_to_strict`（対局ごと） | 通常モードに落ちた回数と、その後に厳格モードへ戻れた回数 |
+
+## ビルドと検証
 
 必要なもの: clang++（または g++）、make、Python 3。確認した環境は Ubuntu 24.04、clang 18。
 
@@ -23,6 +86,8 @@ nyugyoku/scripts/run_checks.sh
 | なし | 段階1・2。d=0,2 まで | 1分 |
 | `solver` | 段階3・4のソルバを、一部の局面で調べる | 1分 |
 | `solver-full` | 段階3・4のソルバを、全局面・全方式で調べる | 15分 |
+| `engine` | 段階5の対局用エンジンを調べる | 1分 |
+| `engine-full` | 段階5の対局用エンジンを、全局面で調べる | 4分 |
 | `deep` | 参照実装で d=4,6 の正解データを計算し直す | 30分 |
 | `power` | テスト局面の検出力を測る | 30秒 |
 | `measure` | 段階4の性能の表を測り直す。ほかの処理を止めて実行する | 25分 |
@@ -69,6 +134,12 @@ python3 nyugyoku/scripts/crosscheck_thirdparty.py nyugyoku/testdata/truth.jsonl
 | `transposition.h/.cpp` | 専用の置換表。仕様書8章の流用規則 |
 | `declaration_rule.h` | `DeclarationRule` と27点法。判定は `DeclarationWin()`。不足分と下限もここで計算する |
 | `proposition.h` | モード、3値の結果、絞り込みの種類、証明木の型 |
+| **対局用エンジン** | |
+| `player.h/.cpp` | 1手ごとの判断。仕様書5章の流れ、方針A/B、証明木の保存と続行 |
+| `entry_condition.h` | 入口判定 `EntryCondition` |
+| `declaration_engine.h/.cpp` | USIエンジン。時間の配分、通常エンジンとのやり取り |
+| `usi_process.h/.cpp` | 別プロセスのUSIエンジンの起動と通信（Linux・macOS・Windows） |
+| `game_record.h/.cpp` | 実戦の記録（仕様書11章） |
 | **検証** | |
 | `ref_shogi.h/.cpp` | 検証専用の将棋の実装。**やねうら王のヘッダーを一切読み込まない** |
 | `ref_search.h/.cpp` | 参照実装（独立版）。`ref_shogi` の上だけで動く単純な全幅探索 |
@@ -79,6 +150,7 @@ python3 nyugyoku/scripts/crosscheck_thirdparty.py nyugyoku/testdata/truth.jsonl
 | `stage3_tests.*` | 置換表・検査器・上限の単体テスト、正解データとの照合、誤りが出やすい状況の検査 |
 | `stage4_tests.*` | 下限の根拠、設定の全組み合わせ、絞り込みの検査 |
 | `stage4_compare.*` | 設定ごとの性能比較と、制限時間ごとに届く深さの測定 |
+| `stage5_tests.*` | 場面ごとの判断と、証明した勝ちを最後まで実現できることの検査 |
 | `solve_command.*` | 1局面を解いて、結果・読み筋・証明木を出力する |
 | `mutants.*` | テスト局面の検出力の測定と、局面の収集 |
 | `random_position.*`、`test_util.h`、`solver_test_util.h`、`solver_args.h`、`command.*` | 局面のランダム生成、共通の道具、`user` コマンドの窓口 |
@@ -87,7 +159,7 @@ python3 nyugyoku/scripts/crosscheck_thirdparty.py nyugyoku/testdata/truth.jsonl
 
 - `source/Makefile`: `USER_ENGINE` のソース一覧への追加
 - `source/config.h`: `USER_ENGINE` の局面ハッシュキーを128bitにする設定
-- `source/engine/user-engine/user-search.cpp`: `user` コマンドの呼び出し先
+- `source/engine/user-engine/user-search.cpp`: 生成するエンジンを、サンプルから対局用エンジンに差し替え
 
 Visual Studio のプロジェクトファイル（`YaneuraOu.vcxproj`）には、まだ追加していない。
 
@@ -98,6 +170,8 @@ Visual Studio のプロジェクトファイル（`YaneuraOu.vcxproj`）には�
 | `positions.tsv` | 全テスト局面。IDの頭文字で由来を区別する（先頭のコメントを参照） |
 | `handmade.tsv` | 手作り局面。局面ごとの狙いと、探索の実行前に読みだけで決めた期待値 |
 | `truth.jsonl` | 正解データ。1行1局面 |
+| `deep.tsv` | 自己対局の局面のうち、d=8 で初めて証明できるもの |
+| `starts_natural.tsv` | 自然な入玉の開始局面。自己対局（やねうら王、水匠5）で、どちらかの玉が初めて敵陣に入った341局面 |
 
 `truth.jsonl` の項目:
 

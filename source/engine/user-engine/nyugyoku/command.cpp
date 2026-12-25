@@ -12,6 +12,7 @@
 #include "stage3_tests.h"
 #include "stage4_compare.h"
 #include "stage4_tests.h"
+#include "stage5_tests.h"
 #include "test_util.h"
 
 namespace YaneuraOu::Nyugyoku {
@@ -56,6 +57,10 @@ const Command Commands[] = {
    compare_options},
   {"depth", "制限時間ごとに、どの残り手数まで調べ切れるかを測る in=局面.tsv [dmax=10] [ms=10000] [ids=番号の先頭の文字] [step=1] [offset=0] [tt_mb=256] [threads=4]",
    measure_depth},
+  {"flow", "対局での、場面ごとの判断の検査 in=truth.jsonl [deep=deep.tsv] [step=4] [threads=4]", test_flow},
+  {"playout",
+   "証明した勝ちを、最後まで実現できることの検査 in=truth.jsonl [deep=deep.tsv] [ids=] [step=4] [offset=0] [repeats=2] [first_ms=4000] [paths=0|1] [threads=4]",
+   test_playout},
 };
 
 }  // namespace

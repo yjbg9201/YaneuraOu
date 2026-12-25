@@ -1,0 +1,17 @@
+# 自己対局の局面のうち、d=6 までは反証で、d=8 で初めて証明できるもの。(positions.tsvのS群から選んだ)
+# 列: id <TAB> sfen <TAB> 厳格モードで証明できる最小のd <TAB> 通常モードで証明できる最小のd  ("-"は、d=8 まででは証明できない)
+S038	1ns2g2+P/3g5/l4p3/1Pn3ppp/3B2PN1/2G5P/1p1k+psb1L/3g2L1K/1+n2P1+rS1 w RLs7p 1	-	8
+S051	2+R1B2K1/GGL1+L4/1S+Np1+P1p1/pp1n5/k1p2p3/n+r6P/1PP3s1S/2+p5p/1+l1g4L b BGN2Ps4p 1	-	8
+S068	4p3+L/1S7/+B1+P1P3+L/1p5Gp/P5S2/L2P4P/pn+rp2K2/2Sg3pL/bk3+r+p+p1 w 2GS3N5p 1	8	8
+S110	1+P+R+PG3K/1GL1+LPP1G/+BSP1S1+PP1/1P2s4/9/1p3p3/+pkp2nsln/1+n+n+p4+r/1+l1gb4 w 5p 1	8	8
+S114	2+R1B2K1/1GLS+L4/pS+Np1+P1p1/1p1n5/k1p2p3/n4+r2P/1PP3s1S/2+p5p/1+l1g4L b B2GN2P4p 1	8	6
+S120	1S+P+N1+B1l+S/1+R3+P3/1N4+PKP/2p1p4/5g1p1/1+pk6/+p7+l/3+s3s1/8+p b BL8Pr3g2nl 1	8	8
+S149	+P4+LSG+P/1+b1G+P1K+N1/l+R6+L/pnn2P1ps/1kpp2+PG1/1+b2S2P1/3P5/4+l4/9 b RGN6Psp 1	8	8
+S158	2+R1+N+LSG+P/6K+N1/lp2+rB+P1+L/p1+S6/1k3+b1G1/N1p3PP1/3P5/8P/7g1 b GSN6Psl3p 1	-	8
+S160	+P4+LSG+P/1S1G+P2+N1/l+R5K+L/p1n2P1p1/k1pp2+PG1/1+b2+b2P1/3P5/4+l4/9 b RGN6P2snp 1	8	8
+S211	1ns2g2+P/3g5/+P4p3/2B3ppp/6P+r1/8P/1p1+pk2SL/1s1g1+s2K/b+n2+r1gL1 w 2NLl8p 1	8	8
+S232	G1+R2+P1K1/1GL1+L1GP1/+B+SP+NS2p1/6+r2/5p3/8P/+pkp1P1sNS/1+n1p+p+n2p/1+l1g4L b BP5p 1	8	8
+S238	+P3+P+LS1n/R1SS2G1K/l+S1G5/p1n6/1kpp2+PG1/7P1/3P3g1/3+b+l1p2/+b6+p1 b RN7Pnlp 1	8	8
+S251	2+R1B2KG/pGL1+L4/1S+Np1+P1p1/Gp1n5/1kp2p3/n4+r2P/1PP3s1S/2+p5p/1+l1g4L b BSN2P4p 1	8	2
+S373	+N+B2R+P+S1+N/2g5K/1ppk2N+P1/3p5/2PlPS3/9/1+p1+l3L1/4+n2+p1/+l+r+s1+sb3 b 2G9Pg 1	8	2
+S377	3+LG2n1/2n6/4+P+r3/1p1L5/N1P1g1p1b/PPS4p1/r4p2k/1sK1S1+pLg/1+p1G2+n+l1 w 2Pbs6p 1	8	2

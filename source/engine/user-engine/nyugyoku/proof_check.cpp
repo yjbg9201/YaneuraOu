@@ -101,4 +101,40 @@ ProofCheck check_proof(const Board& root, Mode mode, int d, const Proof& proof, 
     return checker.result;
 }
 
+std::vector<std::string> longest_line(Board b, const YaneuraOu::Nyugyoku::Proof& proof) {
+    const Side               us = b.turn;
+    std::vector<std::string> line;
+    for (auto step = proof.find(to_sfen(b)); step != proof.end(); step = proof.find(to_sfen(b)))
+    {
+        line.push_back(step->second.move);
+        for (const Move& m : legal_moves(b))
+            if (to_usi(m) == step->second.move)
+            {
+                b = apply(b, m);
+                break;
+            }
+        // 残り手数が最も多く残る応手を選ぶ。証明木にない局面は、すぐに宣言できる局面である
+        const std::vector<Move> replies = legal_moves(b);
+        const Move*             longest = nullptr;
+        int                     d       = -1;
+        for (const Move& m : replies)
+        {
+            const auto next = proof.find(to_sfen(apply(b, m)));
+            const int  left = next == proof.end() ? 0 : next->second.d;
+            if (left > d)
+            {
+                d       = left;
+                longest = &m;
+            }
+        }
+        if (longest == nullptr)
+            return line;  // 詰み
+        line.push_back(to_usi(*longest));
+        b = apply(b, *longest);
+    }
+    if (can_declare(b, us))
+        line.push_back("win");
+    return line;
+}
+
 }  // namespace RefShogi
