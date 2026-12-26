@@ -262,38 +262,19 @@ static void test_usi(UnitTester& tester, [[maybe_unused]] IEngine& engine) {
     }
 
     {
-        auto section2 = tester.section("cp_to_win_rate()");
+        auto section2 = tester.section("win_rate()");
+        auto win_rate = [](int cp, int coef) { return USIEngine::win_rate(Score::from_cp(cp), coef); };
 
-        tester.test("cp 0 = 50%", USIEngine::cp_to_win_rate(0, 600) == 500);
-        tester.test("cp +-600, coef 600", USIEngine::cp_to_win_rate(600, 600) == 731
-                                            && USIEngine::cp_to_win_rate(-600, 600) == 269);
-        tester.test("cp 600, coef 1200", USIEngine::cp_to_win_rate(600, 1200) == 622);
-
-        // 評価値の大小と勝率の大小は一致し、先後を入れ替えた勝率との和は100%になる。
-        bool monotonic = true, symmetric = true;
-        for (int cp = -5000; cp < 5000; ++cp)
-        {
-            monotonic &= USIEngine::cp_to_win_rate(cp, 600) <= USIEngine::cp_to_win_rate(cp + 1, 600);
-            symmetric &= USIEngine::cp_to_win_rate(cp, 600) + USIEngine::cp_to_win_rate(-cp, 600) == 1000;
-        }
-        tester.test("monotonic", monotonic);
-        tester.test("symmetric", symmetric);
+        tester.test("cp 0", win_rate(0, 600) == "0.500");
+        tester.test("cp +-300, coef 600", win_rate(300, 600) == "0.622" && win_rate(-300, 600) == "0.378");
+        tester.test("cp 300, coef 1200", win_rate(300, 1200) == "0.562");
+        tester.test("mate", USIEngine::win_rate(Score(mate_in(3)), 600) == "1.000"
+                              && USIEngine::win_rate(Score(mated_in(4)), 600) == "0.000");
 
         // 定跡DBには範囲の制限がない評価値が書かれていることがある。
         constexpr int maxInt = std::numeric_limits<int>::max();
         tester.test("saturates without overflow",
-                    USIEngine::cp_to_win_rate(maxInt, 1) == 1000 && USIEngine::cp_to_win_rate(-maxInt, 1) == 0);
-    }
-
-    {
-        auto section2 = tester.section("format_score()");
-
-        const Score score = Score::from_cp(600);
-        tester.test("cp", USIEngine::format_score(score) == "cp 600");
-        tester.test("win rate", USIEngine::format_score(score, 600) == "cp 731");
-        tester.test("mate is not converted",
-                    USIEngine::format_score(Score(mate_in(3)), 600) == "mate 3"
-                      && USIEngine::format_score(Score(mated_in(4)), 600) == "mate -4");
+                    win_rate(maxInt, 1) == "1.000" && win_rate(-maxInt, 1) == "0.000");
     }
 }
 

@@ -77,12 +77,7 @@ class USIEngine {
 #endif
 
     // USIプロトコルで用いるscoreにScore構造体の内容を変換する。
-#if STOCKFISH
     static std::string format_score(const Score& s);
-#else
-    // winRateCoefが0以外なら、評価値をその係数で勝率に換算して出力する。
-    static std::string format_score(const Score& s, int winRateCoef = 0);
-#endif
 
 #if STOCKFISH
     // チェスのマス表記に変換する。将棋では使わない。
@@ -96,10 +91,13 @@ class USIEngine {
     static std::string move(Move m);
 #endif
 
-#if STOCKFISH
     // 勝率文字列に変換する。
-    // 📌 将棋版はWDLを出力しない。勝率はformat_score()で評価値の代わりに出力する。
+#if STOCKFISH
     static std::string wdl(Value v, const Position& pos);
+#else
+    // 📌 将棋版はWDLの代わりに、評価値(cp)から換算した勝率を"0.622"のような小数で表す。
+    // 勝率 = 1 / (1 + exp(-cp / coef)) , coef >= 1 。詰みは"1.000"か"0.000"とする。
+    static std::string win_rate(const Score& s, int coef);
 #endif
 
 #if STOCKFISH
@@ -132,10 +130,6 @@ class USIEngine {
     // cpからValueへ換算する。通常値はto_cpと逆向きの換算だが、整数除算で丸めが生じる。
     // 詰み領域の値は換算せずそのまま返す。
     static Value cp_to_value(int v);
-
-    // 評価値(cp)を勝率に換算する。千分率で、0～1000を返す。
-    // 勝率 = 1 / (1 + exp(-cp / coef)) , coef >= 1
-    static int cp_to_win_rate(int cp, int coef);
 
     // Move16をUSIプロトコルで使う文字列に変換する。
     static std::string move(Move16 m);

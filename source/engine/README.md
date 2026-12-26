@@ -63,9 +63,15 @@ USI の `isready` は、Engine の初期化前に実行ファイルのディレ�
 
 NNUE/SFNN の読み込み済み重みは、`EvalDir` が変わらなければ次の `isready` でも再利用します。同じディレクトリの `nn.bin` や `progress.bin` を書き換えただけでは再読み込みされないため、別ディレクトリを `EvalDir` に指定してから `isready` を送るか、エンジンを再起動してください。Wasm の `EvalFile` 指定は、同名ファイルの差し替えにも対応するため再読み込みを要求します。
 
-通常探索の `info` の `score cp` には、評価値の代わりに、手番側から見た勝率を千分率（0〜1000、500 が互角）で出力します。勝率は `1 / (1 + exp(-評価値 / WinRateCoef))` で求めます。評価値は歩を 100 とする cp です。係数はエンジンオプション `WinRateCoef`（既定値 600）で変更でき、0 なら換算せずに評価値を出力します。詰みは `score mate` のまま変わりません。適切な係数は評価関数ごとに異なるため、NNUE/SFNN では `EvalDir` 内の `eval_options.txt` に `WinRateCoef=値` と書いておくこともできます。
+通常探索の `info` には、評価値から換算した手番側の勝率を、`score` の直後（`lowerbound` / `upperbound` があればその後）に `winrate` として出力します。
 
-換算は USI の出力時にだけ行います。探索、時間管理、定跡の選択、`ResignValue` の判定、`eval` コマンドの表示には評価値を使います。ふかうら王や自作エンジンの出力は変わりません。自作エンジンでも換算する場合は `win_rate_coef()` を override してください。
+```text
+info depth 18 seldepth 25 multipv 1 score cp 300 lowerbound winrate 0.622 nodes 900000 ...
+```
+
+値は 0〜1 の小数で、`1 / (1 + exp(-評価値 / WinRateCoef))` で求めます。評価値は `score cp` と同じく、歩を 100 とする値です。詰みの場合は `1.000` か `0.000` です。係数はエンジンオプション `WinRateCoef`（既定値 600）で変更でき、0 なら `winrate` を出力しません。適切な係数は評価関数ごとに異なるため、NNUE/SFNN では `EvalDir` 内の `eval_options.txt` に `WinRateCoef=値` と書いておくこともできます。
+
+`winrate` は USI プロトコルにない独自の項目です。GUI が受け付けない場合は `WinRateCoef` を 0 にしてください。ふかうら王と自作エンジンは出力しません。自作エンジンでも出力する場合は `win_rate_coef()` を override してください。
 
 通常探索の `eval` コマンドは、`isready` 後の現在局面について、手番側から見た最終評価値を cp と内部値で表示します。評価項目の内訳は表示しません。王手中の局面と片玉局面は評価せず、その理由を表示します。
 

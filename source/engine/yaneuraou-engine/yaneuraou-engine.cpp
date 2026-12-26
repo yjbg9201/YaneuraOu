@@ -94,10 +94,9 @@ void YaneuraOuEngine::add_options() {
     // 投了スコア
     options.add("ResignValue", Option(99999, 0, 99999));
 
-    // 評価値を勝率に換算して出力する時の係数。0なら換算せず、評価値(cp)のまま出力する。
-    // 勝率 = 1 / (1 + exp(-評価値 / WinRateCoef)) を、千分率(0～1000)で出力する。
+    // 評価値とともに出力する勝率("winrate")の換算係数。0なら勝率を出力しない。
+    // 勝率 = 1 / (1 + exp(-評価値 / WinRateCoef))
     // 📝 適切な値は評価関数ごとに異なる。600は、俗に「Ponanza定数」と呼ばれる値。
-    // 💡 換算はUSIEngineが出力する時にだけ行う。探索やResignValueなどは評価値のまま。
     options.add("WinRateCoef", Option(600, 0, 10000, [this](const Option& o) {
         winRateCoef = int(o);
         return std::nullopt;

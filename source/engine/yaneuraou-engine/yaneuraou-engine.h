@@ -83,7 +83,7 @@ class YaneuraOuEngine: public Engine {
 	// 置換表の使用率を返す。
     virtual int get_hashfull(int maxAge = 0) const override;
 
-    // 評価値を勝率に換算して出力する時の係数。
+    // 評価値とともに出力する勝率の換算係数。
     virtual int win_rate_coef() const override { return winRateCoef; }
 
     // USI拡張コマンド "qsearch_psv" の実体。
