@@ -934,6 +934,20 @@ class Position {
 	*/
 	Move DeclarationWin() const;
 
+	// c側が点数制のルールで宣言するために、足りないもの。
+	// すべて0で、c側の手番であり、王手がかかっていなければ、宣言勝ちできる。
+	struct DeclarationShortage
+	{
+		int pieces; // 敵陣にある、玉以外の駒の枚数(10枚以上必要)
+		int points; // 駒点(持ち駒と、敵陣にある玉以外の駒。大駒5点、小駒1点)
+		int ranks;  // 玉が敵陣に入るまでの段数
+
+		bool none() const { return pieces == 0 && points == 0 && ranks == 0; }
+	};
+
+	// ⚠ 事前にset_ekr()で、点数制の入玉ルールが設定されていること。(is_point_declaration()を満たすルール)
+	DeclarationShortage declaration_shortage(Color c) const;
+
 	// 入玉の宣言勝ちのルールを設定する。このルールに基づいて入玉の計算が行われる。
 	// 現在の盤面を見て、平手から足りない駒を計算するので、現在の盤面は適切に設定されている必要がある。
 	// 📝 start_searching()のなかで設定すると良いと思う。

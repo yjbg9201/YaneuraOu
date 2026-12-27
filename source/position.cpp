@@ -3919,6 +3919,23 @@ Move Position::DeclarationWin() const
 	}
 }
 
+// c側が点数制のルールで宣言するために、足りないもの。数え方はDeclarationWin()と同じ。
+Position::DeclarationShortage Position::declaration_shortage(Color c) const
+{
+	ASSERT_LV3(is_point_declaration(ekr));
+
+	const Bitboard ef     = enemy_field(c);
+	const int      ranks  = std::max(0, int(relative_rank(c, rank_of(square<KING>(c)))) - int(RANK_3));
+	const int      pieces_in_ef = (pieces(c) & ef).popcount() - (ranks == 0); // 玉は数えない
+	const int      big    = (pieces(c, BISHOP_HORSE, ROOK_DRAGON) & ef).popcount();
+	const Hand     h      = hand[c];
+	const int      points = pieces_in_ef + big * 4
+		+ hand_count(h, PAWN) + hand_count(h, LANCE) + hand_count(h, KNIGHT) + hand_count(h, SILVER)
+		+ hand_count(h, GOLD) + (hand_count(h, BISHOP) + hand_count(h, ROOK)) * 5;
+
+	return {std::max(0, 10 - pieces_in_ef), std::max(0, enteringKingPoint[c] - points), ranks};
+}
+
 
 // Flips position with the white and black sides reversed. This
 // is only useful for debugging e.g. for finding evaluation symmetry bugs.

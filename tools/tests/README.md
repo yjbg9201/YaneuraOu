@@ -29,6 +29,8 @@ python3 -m unittest discover -s tools/tests -p 'test_*.py'
 
 `nnue/sfnnv20_compat_smoke.py` は小型CYF構成でビルドしたエンジンを使い、新旧のネットワークヘッダーと不一致の拒否を確認する。対象のarch名と実行方法はスクリプトに記載する。
 
+`engine/prefer_declaration_smoke.py` はビルド済み通常探索エンジン(`YANEURAOU_ENGINE_MATERIAL` でよい)を引数に取り、詰みより宣言勝ちを優先する設定 `PreferDeclaration` の点数の付け方と、設定を切ったときに探索が変わらないことを確認する。
+
 `engine/usi_stop_smoke.py` はビルド済み通常探索エンジンを引数に取り、即時停止と合法手のない局面での停止・ponderhitを確認する。
 
 `mate/certificate/verify_gps_threshold_proof.py` は保存済みの詰み証明木を引数に取り、cshogiで玉方の全応手と詰みを検証する。同一局面の反復は攻方に不利として扱う。

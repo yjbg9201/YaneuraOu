@@ -221,6 +221,9 @@ SearchOptions::SearchOptions() {
     output_fail_lh_pv        = true;
     generate_all_legal_moves = false;
     enteringKingRule         = EKR_27_POINT;
+    preferDeclaration          = false;
+    declarationMateScore       = 300;
+    declarationShortagePenalty = 200;
     lastPvInfoTime           = 0;
     computed_pv_interval     = 0;
 }
@@ -283,6 +286,24 @@ void SearchOptions::add_options(OptionsMap& options) {
     // すべての合法手を生成するのか
     options.add("GenerateAllLegalMoves", Option(false, [&](const Option& o) {
                     generate_all_legal_moves = o;
+                    return std::nullopt;
+                }));
+
+    // 詰みより宣言勝ちを優先する。点数制の入玉ルールのときだけ働く。
+    options.add("PreferDeclaration", Option(false, [&](const Option& o) {
+                    preferDeclaration = o;
+                    return std::nullopt;
+                }));
+
+    // 宣言勝ちを優先するときに、相手を詰ませる手に付ける点数
+    options.add("DeclarationMateScore", Option(300, 0, 10000, [&](const Option& o) {
+                    declarationMateScore = int(o);
+                    return std::nullopt;
+                }));
+
+    // 宣言勝ちを優先するときに、宣言までの不足に応じて評価値から引く点数
+    options.add("DeclarationShortagePenalty", Option(200, 0, 2000, [&](const Option& o) {
+                    declarationShortagePenalty = int(o);
                     return std::nullopt;
                 }));
 
@@ -602,6 +623,9 @@ void Search::Worker::pre_start_searching() {
     // 詰み探索向けの枝刈り緩和は各探索の開始時に解除する。
     seekMate = false;
 
+    // 宣言勝ちを優先する側。各Workerの探索で参照する。
+    declarationColor = searchOptions.prefer_declaration_color(rootPos.side_to_move());
+
     // 各WorkerのPosition::set_ekr()を呼び出して入玉ルールを反映させる必要がある。
     auto& search_options = searchOptions;
     rootPos.set_ekr(search_options.enteringKingRule);
@@ -830,7 +854,8 @@ void Search::Worker::start_searching() {
 #if defined(USE_ROOT_DFPN)
     // 対局の時間指定時だけ根で一度試す。詰み探索の時間もgoからの経過時間に含め、
     // 短い持ち時間でも通常探索用に残り時間の半分以上を予約する。
-    if (search_options.rootDfpn && !limits.ponderMode && !limits.stochasticPonderRewound
+    // 宣言勝ちを優先するときは、詰みを探さない。
+    if (search_options.rootDfpn && declarationColor == COLOR_NB && !limits.ponderMode && !limits.stochasticPonderRewound
         && !limits.infinite && !limits.depth && !limits.nodes && !limits.mate
         && limits.searchmoves.empty() && int(options["MultiPV"]) == 1)
     {
@@ -2458,7 +2483,7 @@ SYSV_ABI Value Search::Worker::search(
         // 256手目に合法手があっても、その手で相手を詰ませることがあるので確認が必要。
         // 連続王手の千日手などは上で判定済み。合法手生成は上限超過時にだけ行う。
         if (pos.game_ply() > search_options.max_moves_to_draw)
-            return pos.is_mated() ? mated_in(ss->ply)
+            return pos.is_mated() ? mated_value(pos.side_to_move(), ss->ply)
                                  : draw_value(REPETITION_DRAW, pos.side_to_move()) + value_draw(nodes);
 #endif
 
@@ -2704,13 +2729,14 @@ SYSV_ABI Value Search::Worker::search(
 		📝 root以外で、TTにヒットせず、除外手もなく、王手されていない場合に1手詰めを調べる。
 			rootではRootMovesの扱いが必要なため、ここでは調べない。
 			除外手探索では、除外する手を含めたmate_1ply()の結果をそのまま使えない。
+			宣言勝ちを優先する側の1手詰めは、勝ちとして扱わないので調べない。
 	*/
 
 	if (!rootNode && !ttHit
         && !excludedMove
     )
     {
-        if (!ss->inCheck)
+        if (!ss->inCheck && us != declarationColor)
         {
             move = Mate::mate_1ply(pos);
 
@@ -4221,7 +4247,7 @@ moves_loop:  // When in check, search starts here
 	// 🤔 (将棋では)合法手がない == 詰まされている なので、rootの局面からの手数で詰まされたという評価値を返す。
     //     ただし、singular extension中のときは、ttMoveの指し手が除外されているので単にalphaを返すべき。
     if (!moveCount)
-        bestValue = excludedMove ? alpha : mated_in(ss->ply);
+        bestValue = excludedMove ? alpha : mated_value(us, ss->ply);
 #endif
 
 	// If there is a move that produces search value greater than alpha,
@@ -4549,7 +4575,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
     // 本探索と同様、最後の許容手での詰みを手数上限の引き分けより優先する。
     // 通常の局面では追加の合法手生成を行わない。
     if (pos.game_ply() > search_options.max_moves_to_draw)
-        return pos.is_mated() ? mated_in(ss->ply)
+        return pos.is_mated() ? mated_value(us, ss->ply)
                              : draw_value(REPETITION_DRAW, us) + value_draw(nodes);
 
 #endif
@@ -4729,7 +4755,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
                 //    play_time = b6000 ,  538 - 23 - 439(55.07% R35.33) [2016/08/19]
 
                 // 1手詰めなのでこの次のnodeで(指し手がなくなって)詰むという解釈
-                move = Mate::mate_1ply(pos);
+                move = us == declarationColor ? Move::none() : Mate::mate_1ply(pos);
                 if (move != Move::none())
                 {
                     bestValue = mate_in(ss->ply + 1);
@@ -5044,7 +5070,7 @@ Value Search::Worker::qsearch(Position& pos, Stack* ss, Value alpha, Value beta)
 		// 💡 合法手は存在しないはずだから指し手生成してもすぐに終わるだろうから
         //     このassertはそんなに遅くはない。
         ASSERT_LV5(!MoveList<LEGAL_ALL>(pos).size());
-		return mated_in(ss->ply);  // Plies to mate from the root
+		return mated_value(us, ss->ply);  // Plies to mate from the root
                                    // rootから詰みまでの手数。
     }
 #endif
@@ -5111,11 +5137,27 @@ TimePoint Search::Worker::elapsed() const {
 // Evaluate the current position of the game tree, from the point of view of
 // the side to move.
 // 手番側から見た、現在の探索木上の局面を評価する。
+#if STOCKFISH
+Value Search::Worker::evaluate(const Position& pos) {
+    return Eval::evaluate(network[numaAccessToken], pos, accumulatorStack, refreshTable);
+}
+#else
 Value Search::Worker::evaluate(const Position& pos) {
 
-#if STOCKFISH
-    return Eval::evaluate(network[numaAccessToken], pos, accumulatorStack, refreshTable);
-#else
+    const Value v = evaluate_network(pos);
+    if (declarationColor == COLOR_NB)
+        return v;
+
+    // 宣言勝ちを優先する側の、宣言までの不足を減点する。
+    // 減点しても、詰まされるときの点数より悪くはならない。
+    const auto shortage = pos.declaration_shortage(declarationColor);
+    const int  penalty  = searchOptions.declarationShortagePenalty * (3 * (shortage.pieces + shortage.ranks) + shortage.points) / 3;
+    return Value(std::clamp(int(v) + (pos.side_to_move() == declarationColor ? -penalty : penalty),
+                            int(VALUE_MIN_EVAL) + 1, int(VALUE_MAX_EVAL) - 1));
+}
+
+Value Search::Worker::evaluate_network(const Position& pos) {
+
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)
 #if defined(ENABLE_SEARCH_TREE_SAMPLING)
     const Value sampledValue = Eval::evaluate(network[numaAccessToken], pos, accumulatorStack, refreshTable);
@@ -5129,8 +5171,8 @@ Value Search::Worker::evaluate(const Position& pos) {
 #else
 	return Eval::evaluate(pos);
 #endif // defined(EVAL_NNUE) || defined(EVAL_SFNN)
-#endif
 }
+#endif
 
 namespace {
 

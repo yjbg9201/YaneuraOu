@@ -3955,6 +3955,41 @@ void Position::UnitTest(Test::UnitTester& tester, IEngine& engine) {
             tester.test("handi4",
                         pos.enteringKingPoint[BLACK] == 31 && pos.enteringKingPoint[WHITE] == 19);
         }
+
+        {
+            // 宣言までの不足
+            auto section3 = tester.section("declaration_shortage");
+
+            const auto equal = [](const Position::DeclarationShortage& s, int pieces, int points, int ranks) {
+                return s.pieces == pieces && s.points == points && s.ranks == ranks;
+            };
+
+            hirate_init();
+            pos.set_ekr(EKR_27_POINT);
+            tester.test("hirate", equal(pos.declaration_shortage(BLACK), 10, 28, 6)
+                                      && equal(pos.declaration_shortage(WHITE), 10, 27, 6));
+
+            // 先手 : 玉が敵陣にいて、敵陣に竜・馬・金4・銀4(18点)、持ち駒に飛角(10点)。先手の28点にちょうど届く。
+            // 1枚減らした局面、玉が4段目の局面では、そのぶんだけ不足する。
+            const char* ready   = "1+R+BGGGGSS/K1SS5/9/9/9/9/9/9/8k b RB4n4l18p 1";
+            const char* lacking = "1+R+BGGGGSS/K1S6/9/9/9/9/9/9/8k b RBS4n4l18p 1";
+            const char* outside = "1+R+BGGGGSS/2SS5/9/K8/9/9/9/9/8k b RB4n4l18p 1";
+            pos.set(ready);
+            pos.set_ekr(EKR_27_POINT);
+            tester.test("ready", pos.declaration_shortage(BLACK).none() && pos.DeclarationWin() == Move::win());
+            // 24点法では3点足りない
+            pos.set_ekr(EKR_24_POINT);
+            tester.test("ready_24", equal(pos.declaration_shortage(BLACK), 0, 3, 0)
+                                        && pos.DeclarationWin() == Move::none());
+            pos.set(lacking);
+            pos.set_ekr(EKR_27_POINT);
+            tester.test("lacking", equal(pos.declaration_shortage(BLACK), 1, 0, 0)
+                                       && pos.DeclarationWin() == Move::none());
+            pos.set(outside);
+            pos.set_ekr(EKR_27_POINT);
+            tester.test("outside", equal(pos.declaration_shortage(BLACK), 0, 0, 1)
+                                       && pos.DeclarationWin() == Move::none());
+        }
     }
 
     {

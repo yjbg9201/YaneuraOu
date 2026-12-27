@@ -108,6 +108,29 @@ struct SearchOptions
     // 📝 options["EnteringKingRule"]の値。
     EnteringKingRule enteringKingRule;
 
+    // 詰みより宣言勝ちを優先するか。
+    // 📝 options["PreferDeclaration"]の設定値。
+    //    trueなら、探索開始局面の手番側について、次のようにする。
+    //     ・相手を詰ませても勝ちの点数を与えず、declarationMateScoreとする。
+    //     ・宣言までの不足に応じて、評価値を減点する。
+    //    宣言勝ちと、自分が詰まされるときの点数は変えない。
+    bool preferDeclaration;
+
+    // 相手を詰ませたときの点数。単位は探索内部の評価値(PawnValue = 90)。
+    // 📝 options["DeclarationMateScore"]の設定値。
+    int declarationMateScore;
+
+    // 敵陣の駒の不足1枚と、玉の段の不足1段につき、評価値から引く点数。駒点の不足1点については、この3分の1を引く。
+    // 📝 options["DeclarationShortagePenalty"]の設定値。
+    int declarationShortagePenalty;
+
+    // 宣言勝ちを優先する側。優先しないならCOLOR_NB。
+    // root_side : 探索開始局面の手番側
+    // 📝 点数制ではない入玉ルールでは、宣言までの不足を数えられないので、優先しない。
+    Color prefer_declaration_color(Color root_side) const {
+        return preferDeclaration && is_point_declaration(enteringKingRule) ? root_side : COLOR_NB;
+    }
+
     // 📌 ここ以降は、SearchManagerで用いるメンバ変数 📌
 
     // 前回のPV出力した時刻。PVが詰まるのを抑制するためのもの。
@@ -875,6 +898,20 @@ class Worker {
 
 	// 評価関数
     Value evaluate(const Position& /*pos*/);
+
+#if !STOCKFISH
+    // 評価関数の値。evaluate()は、これにPreferDeclarationの減点を加えたもの。
+    Value evaluate_network(const Position& /*pos*/);
+
+    // 宣言勝ちを優先する側。優先しないならCOLOR_NB。
+    Color declarationColor = COLOR_NB;
+
+    // loser側に合法手がない(詰まされている)局面の値。
+    // 宣言勝ちを優先する側が詰ませたときだけ、負けの点数を与えない。
+    Value mated_value(Color loser, int ply) const {
+        return declarationColor == ~loser ? Value(-searchOptions.declarationMateScore) : mated_in(ply);
+    }
+#endif
 
 #if STOCKFISH
     LimitsType limits;

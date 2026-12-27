@@ -211,7 +211,7 @@ void YaneuraOuEngine::isready() {
     deferHashClear = false;
 
 	// 派生classがresize_threads()をoverrideした場合も初期化を保証する。
-    tt.clear(threads);
+    clear_hash();
 
 	// 定跡の読み込み
     book.read_book();
@@ -271,7 +271,7 @@ void YaneuraOuEngine::resize_threads() {
 
     // 外部からresize_threads()を直接呼んだ場合も、置換表を初期化する。
     if (!deferHashClear)
-        tt.clear(threads);
+        clear_hash();
 }
 
 YaneuraOuEngine::YaneuraOuEngine() :
@@ -280,6 +280,17 @@ YaneuraOuEngine::YaneuraOuEngine() :
 void YaneuraOuEngine::go(Search::LimitsType& limits) {
     ASSERT_LV3(limits.perft == 0);
     verify_network();
+
+    // 宣言勝ちを優先する側が変わると、置換表にある値の意味が変わるので、使い回さない。
+    // 対局では、最初の探索より後で変わることはない。
+    const Color declarationColor = searchOptions.prefer_declaration_color(pos.side_to_move());
+    if (hashDeclarationColor && *hashDeclarationColor != declarationColor)
+    {
+        wait_for_search_finished();
+        clear_hash();
+    }
+    hashDeclarationColor = declarationColor;
+
     threads.start_thinking(options, pos, limits);
 }
 
@@ -335,13 +346,19 @@ void YaneuraOuEngine::set_ponderhit(bool b) {
     }
 }
 
+// 置換表の初期化
+void YaneuraOuEngine::clear_hash() {
+    tt.clear(threads);
+    hashDeclarationColor.reset();
+}
+
 // 置換表の割り当て
 void YaneuraOuEngine::set_tt_size(usize mb){
 	wait_for_search_finished();
 	tt.resize(mb, threads, hashNeedsReallocation);
     hashNeedsReallocation = false;
     if (!deferHashClear)
-        tt.clear(threads);
+        clear_hash();
 }
 
 // 置換表の使用率を返す。

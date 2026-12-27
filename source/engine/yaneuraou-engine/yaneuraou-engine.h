@@ -124,6 +124,10 @@ class YaneuraOuEngine: public Engine {
 
     // NUMA/スレッド構成を変更した場合、同サイズのTTも再配置する。
     bool hashNeedsReallocation = false;
+    // 置換表を初期化する。
+    void clear_hash();
+    // 置換表の値を求めたときの、宣言勝ちを優先する側。(PreferDeclaration) 初期化してから探索していなければnullopt。
+    std::optional<Color> hashDeclarationColor;
     // isready()・resize_threads()では、それぞれの処理末尾でTTを初期化する。
     bool deferHashClear = false;
 #if defined(EVAL_NNUE) || defined(EVAL_SFNN)

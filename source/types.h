@@ -1128,6 +1128,11 @@ extern std::vector<std::string> EKR_STRINGS;
 // ekr_rulesで定義されている入玉ルール文字列をEnteringKingRule型に変換する。
 extern EnteringKingRule to_entering_king_rule(const std::string& rule);
 
+// 駒点と枚数で宣言する入玉ルール(24点法・27点法)であるか。
+constexpr bool is_point_declaration(EnteringKingRule ekr) {
+	return ekr == EKR_24_POINT || ekr == EKR_24_POINT_H || ekr == EKR_27_POINT || ekr == EKR_27_POINT_H;
+}
+
 
 // 千日手の状態
 enum RepetitionState
