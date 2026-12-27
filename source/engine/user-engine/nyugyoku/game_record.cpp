@@ -70,6 +70,13 @@ std::string report_json(const ModeReport& r) {
     return j.str();
 }
 
+// エンジンが返した手と評価値。問い合わせていなければnull。
+std::string evaluation_json(const std::optional<Evaluation>& e) {
+    if (!e)
+        return "null";
+    return Json().text("move", e->move).raw("score", std::to_string(e->score)).flag("mate", e->mate).str();
+}
+
 }  // namespace
 
 bool GameRecorder::open(const std::string& path) {
@@ -157,6 +164,9 @@ void GameRecorder::add(const MoveRecord& r) {
     j.flag("mate", r.mate).number("budget_ms", r.budget).number("ms", r.milliseconds);
     if (d.conflict)
         j.flag("conflict", true);
+    if (r.seek)
+        j.raw("seek", Json().raw("usual", evaluation_json(r.seek->usual)).raw("wish", evaluation_json(r.seek->wish))
+                            .raw("check", evaluation_json(r.seek->check)).str());
     write(j.str());
 
     if (d.source == Source::Declare)

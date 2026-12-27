@@ -135,6 +135,8 @@ Decision DeclarationPlayer::decide(Position& root, const History& history, u64 m
 
     for (const Mode mode : {Mode::Strict, Mode::Normal})
     {
+        if (mode == Mode::Normal && options.policy == Policy::B && options.skip_unused)
+            break;
         // 3. 厳格モード , 4. 通常モード。時間は別枠で割り当てる
         ModeReport& report = mode == Mode::Strict ? r.strict : r.normal;
         report             = search_mode(root, mode, d_limit, mode == Mode::Strict ? strict_ms : normal_ms, stop);

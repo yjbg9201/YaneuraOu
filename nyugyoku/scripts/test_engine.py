@@ -301,6 +301,136 @@ def test_record(engine, folder):
         expect((b["fell_to_normal"], b["returned_to_strict"]) == (2, 1), f"方針Bの、落ちた回数と戻れた回数 {b['fell_to_normal'], b['returned_to_strict']}")
 
 
+class SeekGui(Gui):
+    """宣言を狙うエンジンもつないだGUI。wishとwish_scoreは、そのエンジンが返す手と評価値。"""
+
+    def __init__(self, engine, folder, wish="1g1f", wish_score="cp 100", check="cp 5000", score="cp 5000", seek_mode="normal",
+                 prefer=True, mode="normal", **options):
+        self.seek_log = os.path.join(folder, f"seek{time.time_ns()}.log")
+        # 実行ファイルしか指定できないので、環境変数を差し替えてから、にせのエンジンを動かすスクリプトを作る
+        path = os.path.join(folder, f"seek engine {time.time_ns()}.py")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("#!/usr/bin/env python3\nimport os, sys\n")
+            f.write(f"os.environ.update({dict(FAKE_LOG=self.seek_log, FAKE_MOVE=wish, FAKE_SCORE=wish_score, FAKE_MODE=seek_mode)!r})\n")
+            if prefer:
+                f.write("os.environ['FAKE_PREFER'] = '1'\n")
+            f.write(f"os.execv(sys.executable, [sys.executable, {FAKE!r}])\n")
+        os.chmod(path, 0o755)
+        os.environ.update(FAKE_SCORE=score, FAKE_CHECK=check)
+        try:
+            super().__init__(engine, folder, mode=mode, move=NORMAL, **{"NyugyokuPolicy": "B", "SeekEngine": path, "NyugyokuTime": 20,
+                                                                         "NyugyokuSeekMargin": 100, **options})
+        finally:
+            del os.environ["FAKE_SCORE"], os.environ["FAKE_CHECK"]
+
+    def sought(self):
+        return open(self.seek_log).read().splitlines() if os.path.exists(self.seek_log) else []
+
+    def gos(self):
+        """通常エンジンと、宣言を狙うエンジンが、それぞれ受け取ったgo"""
+        return [l for l in self.received() if l.startswith("go")], [l for l in self.sought() if l.startswith("go")]
+
+
+# HARDでの、通常エンジンの手と、宣言を狙うエンジンの手(どちらも合法手)
+NORMAL, WISH = "P*5e", "P*4e"
+
+
+def test_seek(engine, folder):
+    log = os.path.join(folder, "seek.jsonl")
+    nodes = "go nodes 1000"
+    g = SeekGui(engine, folder, wish=WISH, NormalEngineOptions="FV_SCALE=24", SeekEngineOptions="DeclarationMateScore=100", MaxMovesToDraw=500,
+                NyugyokuLog=log)
+    got = g.sought()
+    for line in ("setoption name Threads value 3", "setoption name USI_Hash value 77", "setoption name FV_SCALE value 24",
+                 "setoption name MaxMovesToDraw value 500", "setoption name PreferDeclaration value true", "setoption name DeclarationMateScore value 100"):
+        expect(line in got, "宣言を狙うエンジンに渡す設定: " + line)
+    expect(not any("PreferDeclaration" in l for l in g.received()), "通常エンジンには、PreferDeclarationを渡さない")
+    # 入玉前は使わない
+    expect(g.go("startpos", nodes) == NORMAL and g.gos() == ([nodes], []), "入玉前は、宣言を狙わない")
+    # 勝勢。狙い始める手番は、通常エンジンが1手分読んでから、40%ずつ
+    expect(g.go("sfen " + HARD, nodes) == WISH, "勝勢なら、宣言を狙うエンジンの手を指す")
+    expect(g.gos() == ([nodes, nodes, "go nodes 400 searchmoves " + WISH], ["go nodes 400"]), "狙い始める手番の探索: " + str(g.gos()))
+    expect(not any("cp 100 " in l for l in g.seen), "宣言を狙うエンジンの評価値は出力しない")
+    g.go("sfen " + HARD, nodes)
+    expect(g.gos()[0][3:] == ["go nodes 400 searchmoves " + WISH] and len(g.gos()[1]) == 2, "狙っている手番では、1手分の探索を省く")
+    g.go("startpos", nodes)
+    expect(len(g.gos()[1]) == 3, "玉が一時的に敵陣の外に出ても、続けて狙う")
+    # 対局が変わったら、前の対局の状態を持ち越さない
+    g.ready()
+    g.go("startpos", nodes)
+    expect(len(g.gos()[1]) == 3, "次の対局の入玉前は、宣言を狙わない")
+    g.send("position sfen " + HARD); g.send("go infinite"); time.sleep(0.3); g.send("stop"); g.wait("bestmove", 5)
+    expect(len(g.gos()[1]) == 3, "無制限の探索では、宣言を狙わない")
+    expect(g.quit() == 0 and g.sought()[-1] == "<end>", "quitで、宣言を狙うエンジンも終わる")
+    rows = [r for r in map(json.loads, open(log, encoding="utf-8")) if r["type"] == "move"]
+    expect([r["source"] for r in rows] == ["engine", "seek", "seek", "seek", "engine"], "記録の出所: " + str([r["source"] for r in rows]))
+    if len(rows) == 5:
+        expect("seek" not in rows[0] and rows[1]["seek"] == {"usual": {"move": NORMAL, "score": 5000, "mate": False},
+               "wish": {"move": WISH, "score": 100, "mate": False}, "check": {"move": WISH, "score": 5000, "mate": False}}, "記録の経過: " + str(rows[1].get("seek")))
+        expect(rows[2]["seek"]["usual"] is None and rows[1]["normal"] is None, "採用しない通常モードの探索は省く")
+
+    # 条件ごとの、指す手
+    for what, expected, settings in (
+            ("評価値が基準に届かない", NORMAL, dict(score="cp 2999")),
+            ("詰みを読み切っていれば、勝勢とみなす", WISH, dict(score="mate 3")),
+            ("負けを読み切っている", NORMAL, dict(score="mate -3")),
+            ("基準は設定で変えられる", WISH, dict(score="cp 1500", check="cp 1500", NyugyokuSeekValue=1500)),
+            ("読み直すと、勝勢を保てない", NORMAL, dict(check="cp 2999")),
+            ("読み直すと、相手に詰まされる", NORMAL, dict(check="mate -5")),
+            ("宣言勝ちを読み切ったら、読み直さない", WISH, dict(wish_score="mate 9", check="mate -5")),
+            ("宣言を狙うエンジンが、負けを読み切った", NORMAL, dict(wish_score="mate -9")),
+            ("宣言を狙うエンジンが投了する", NORMAL, dict(wish="resign")),
+            ("方針A", NORMAL, dict(NyugyokuPolicy="A")),
+            ("手数の上限が近い", NORMAL, dict(MaxMovesToDraw=31)),
+            ("PreferDeclarationのないエンジン", NORMAL, dict(prefer=False)),
+            ("宣言を狙うエンジンが起動しない", NORMAL, dict(seek_mode="no_usiok")),
+            ("宣言を狙うエンジンが落ちる", NORMAL, dict(seek_mode="crash"))):
+        g = SeekGui(engine, folder, **{"wish": WISH, **settings})
+        expect(g.go("sfen " + HARD, nodes) == expected, what)
+        if "prefer" in settings:
+            expect(g.sought()[-1] == "<end>", "PreferDeclarationのないエンジンは、使わずに終わらせる")
+        if settings.get("seek_mode") == "crash":
+            expect(any("rror" in l for l in g.seen) and g.go("sfen " + HARD, nodes) == NORMAL and len(g.gos()[1]) == 1, "落ちたら知らせ、以後は使わない")
+        g.quit()
+
+    # 前に現れた局面に戻る手は指さない。竜の往復で、棋譜に同じ局面を作る
+    back = "sfen " + HARD + " moves 9a9b 5i4i 9b9a 4i5i 9a9b 5i4i"
+    for position, expected in ((back, NORMAL), ("sfen " + HARD + " moves 9a9b 5i4i", "9b9a")):
+        g = SeekGui(engine, folder, wish="9b9a")
+        expect(g.go(position, nodes) == expected, f"同じ局面に戻る手は{'指さない' if expected == NORMAL else '、戻らなければ指す'}")
+        g.quit()
+
+
+def test_seek_time(engine, folder):
+    def times(g):
+        return [int(re.search(r"movetime (\d+)", l)[1]) for l in g.gos()[0] + g.gos()[1] if "movetime" in l]
+
+    # 時間の配分。(にせのエンジンはすぐに手を返すので、狙い始める手番でも時間が残る)
+    g = SeekGui(engine, folder, wish=WISH)
+    g.go("sfen " + HARD, "go btime 0 wtime 0 byoyomi 1000")
+    first = times(g)
+    expect(len(first) == 2 and all(330 <= t <= 360 for t in first), f"秒読み1秒、余裕100ミリ秒の、残りの40%ずつ: {first}")
+    g.go("sfen " + HARD, "go btime 0 wtime 0 byoyomi 1000")
+    expect(len(times(g)) == 4 and max(times(g)) <= 360, f"続けて狙う手番: {times(g)}")
+    g.go("sfen " + HARD, "go btime 400000 wtime 0 binc 2000 winc 0")
+    expect(4600 <= max(times(g)) <= 4800, f"持ち時間の40分の1と加算時間を、1手の目安にする: {times(g)}")
+    g.go("sfen " + HARD, "go movetime 1000")
+    expect(len(times(g)) == 8 and all(380 <= t <= 400 for t in times(g)[-1:]), f"movetime: {times(g)}")
+    before = len(g.gos()[1])
+    g.go("sfen " + HARD, "go btime 0 wtime 0 byoyomi 120")
+    expect(len(g.gos()[1]) == before and g.gos()[0][-1].startswith("go btime"), "時間がなければ、通常エンジンだけで指す")
+    g.quit()
+
+    # 宣言を狙うエンジンが考えている間のstop
+    g = SeekGui(engine, folder, wish=WISH, seek_mode="wait")
+    g.send("position sfen " + HARD); g.send("go nodes 1000")
+    expect(g.wait("bestmove", 0.6) is None, "宣言を狙うエンジンが考えている間は、手を返さない")
+    t = time.time()
+    g.send("stop")
+    expect(g.wait("bestmove", 3) == "bestmove " + NORMAL and time.time() - t < 1, "停止の指示が来たら、確かめていない手は指さない")
+    g.quit()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--engine", default=os.path.join(HERE, "..", "build", "nyugyoku-engine"))

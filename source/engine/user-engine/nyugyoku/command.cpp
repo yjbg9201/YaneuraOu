@@ -13,6 +13,7 @@
 #include "stage4_compare.h"
 #include "stage4_tests.h"
 #include "stage5_tests.h"
+#include "stage6_tests.h"
 #include "test_util.h"
 
 namespace YaneuraOu::Nyugyoku {
@@ -61,6 +62,7 @@ const Command Commands[] = {
   {"playout",
    "証明した勝ちを、最後まで実現できることの検査 in=truth.jsonl [deep=deep.tsv] [ids=] [step=4] [offset=0] [repeats=2] [first_ms=4000] [paths=0|1] [threads=4]",
    test_playout},
+  {"seek", "詰みより宣言を選ぶ判断の検査", test_seek},
 };
 
 }  // namespace

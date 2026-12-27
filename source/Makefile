@@ -574,6 +574,7 @@ ifeq ($(YANEURAOU_EDITION),USER_ENGINE)
 		engine/user-engine/nyugyoku/random_position.cpp \
 		engine/user-engine/nyugyoku/ref_search.cpp \
 		engine/user-engine/nyugyoku/ref_shogi.cpp \
+		engine/user-engine/nyugyoku/seek.cpp \
 		engine/user-engine/nyugyoku/solve_command.cpp \
 		engine/user-engine/nyugyoku/stage1_tests.cpp \
 		engine/user-engine/nyugyoku/stage2_truth.cpp \
@@ -581,6 +582,7 @@ ifeq ($(YANEURAOU_EDITION),USER_ENGINE)
 		engine/user-engine/nyugyoku/stage4_compare.cpp \
 		engine/user-engine/nyugyoku/stage4_tests.cpp \
 		engine/user-engine/nyugyoku/stage5_tests.cpp \
+		engine/user-engine/nyugyoku/stage6_tests.cpp \
 		engine/user-engine/nyugyoku/transposition.cpp \
 		engine/user-engine/nyugyoku/usi_process.cpp
 endif

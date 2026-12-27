@@ -6,8 +6,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <functional>
+#include <limits>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../../../extra/generic_thread.h"
@@ -20,6 +23,7 @@
 #include "game_record.h"
 #include "player.h"
 #include "proof_check.h"
+#include "seek.h"
 #include "usi_process.h"
 
 namespace YaneuraOu::Nyugyoku {
@@ -68,6 +72,31 @@ std::vector<std::pair<std::string, std::string>> split_options(const std::string
     return list;
 }
 
+// infoの行から、最善の読み筋の評価値を読む。読み筋のない行と、2番目以降の候補手の行は使わない。
+void read_score(const std::string& line, Evaluation& e) {
+    std::istringstream is(line);
+    std::string        token, kind;
+    int                rank = 1, value = 0;
+    bool               pv = false;
+    while (is >> token && token != "pv" && token != "string")
+        if (token == "multipv")
+            is >> rank;
+        else if (token == "score")
+            is >> kind >> value;
+    pv = token == "pv";
+    if (!pv || rank != 1 || (kind != "cp" && kind != "mate"))
+        return;
+    e.score = value;
+    e.mate  = kind == "mate";
+}
+
+// 宣言を狙うときの、1回の探索量の割合(%)。合わせて1手分になる。
+constexpr int SeekPart = 40, SeekRest = 20;
+// 1回の探索に最低限必要な時間(ミリ秒)。取れなければ、宣言を狙わない。
+constexpr i64 SeekMinimum = 20;
+// 手数の上限があるとき、宣言をあきらめて詰ませるために残す手数
+constexpr int SeekReserve = 30;
+
 class DeclarationEngine;
 
 class SearchWorker final: public Generic::Worker {
@@ -84,7 +113,8 @@ class DeclarationEngine final: public Engine {
    public:
     ~DeclarationEngine() override {
         threads.shutdown();
-        normal.quit();
+        normal.engine.quit();
+        seek.engine.quit();
     }
 
     std::string get_engine_name() const override { return "NyugyokuSolver"; }
@@ -98,6 +128,15 @@ class DeclarationEngine final: public Engine {
         // 通常エンジンの実行ファイルと、"名前=値;名前=値"の形で渡す設定
         options.add("NormalEngine", Option(""));
         options.add("NormalEngineOptions", Option(""));
+
+        // 方針Bで、宣言を狙うエンジン。詰みより宣言を優先する設定(PreferDeclaration)のある、やねうら王の実行ファイル。
+        // 空なら使わない。設定は、通常エンジンと同じものを渡した後に、SeekEngineOptionsを渡す。
+        options.add("SeekEngine", Option(""));
+        options.add("SeekEngineOptions", Option(""));
+        // 通常エンジンの評価値がこれ以上なら、勝勢とみなして宣言を狙う
+        options.add("NyugyokuSeekValue", Option(3000, 0, 30000));
+        // 時間を指定された対局で、宣言を狙う手番に、通信の遅れなどのために残す時間(ミリ秒)
+        options.add("NyugyokuSeekMargin", Option(1200, 0, 10000));
 
         // 通常モードの証明が得られたときの方針。A : 詰みも受け入れる , B : 宣言を狙い続ける
         options.add("NyugyokuPolicy", Option({"A", "B"}, "A"));
@@ -120,6 +159,8 @@ class DeclarationEngine final: public Engine {
         std::string error;
         if (!prepare_normal_engine(error))
             info("Error! : " + error);
+        if (!prepare_seek_engine(error))
+            info("Error! : SeekEngine is not used. " + error);
         if (!recorder.open(options["NyugyokuLog"]))
             info("Error! : cannot open NyugyokuLog");
         Engine::isready();
@@ -130,7 +171,9 @@ class DeclarationEngine final: public Engine {
         prepare_solver();
         recorder.new_game();
         player->new_game();
-        normal.new_game();
+        seeker.new_game();
+        normal.engine.new_game();
+        seek.engine.new_game();
     }
 
     void go(Search::LimitsType& l) override {
@@ -171,18 +214,36 @@ class DeclarationEngine final: public Engine {
     void search();
 
    private:
-    void        prepare_solver();
-    bool        prepare_normal_engine(std::string& error);
+    // 別プロセスのエンジン
+    struct Child {
+        UsiEngine   engine;
+        std::string key;  // 起動したときの設定。変わっていたら起動し直す
+    };
+    using EngineOptions = std::vector<std::pair<std::string, std::string>>;
+
+    void          prepare_solver();
+    EngineOptions common_options() const;
+    bool          prepare(Child& child, const std::string& path, const EngineOptions& list, std::string& error);
+    bool          prepare_normal_engine(std::string& error);
+    bool          prepare_seek_engine(std::string& error);
+    bool          use_seek_engine() const { return options["NyugyokuPolicy"] == "B" && !std::string(options["SeekEngine"]).empty(); }
+    i64           seek_time(Color us, i64 used, bool started) const;
+    std::string   part_command(Color us, i64 used, bool started, int percent) const;
+    SeekReport    seek_declaration(Position& root, const History& history, TimePoint start, std::string& source);
+
     u64         solver_budget(Color us) const;
     std::string go_command(Color us, i64 used) const;
-    std::string ask_normal_engine(Position& root, TimePoint start, std::string& source);
+    // go : 渡すgoコマンドを作る。起動し直したときは、その分の時間を引いて作り直す
+    std::string ask_normal_engine(Position& root, const std::function<std::string()>& go, std::string& source,
+                                  const UsiEngine::Lines& on_info);
     void        report(const Position& root, const Decision& d, u64 milliseconds) const;
 
     Generic::ThreadPool                threads;
     std::unique_ptr<DeclarationPlayer> player;
     usize                              playerHash = 0;
-    UsiEngine                          normal;
-    std::string                        normalKey;  // 起動したときの設定。変わっていたら起動し直す
+    Child                              normal;  // 通常エンジン
+    Child                              seek;    // 宣言を狙うエンジン
+    DeclarationSeeker                  seeker;
     GameRecorder                       recorder;
 
     // 探索1回ごとの値
@@ -205,33 +266,67 @@ void DeclarationEngine::prepare_solver() {
     o.max_depth      = int(i64(options["NyugyokuMaxDepth"])) / 2 * 2;
     o.policy         = options["NyugyokuPolicy"] == "B" ? Policy::B : Policy::A;
     o.strict_percent = int(i64(options["NyugyokuStrictPercent"]));
+    o.skip_unused    = use_seek_engine();
     player->set_options(o);
+    seeker.set_least(int(i64(options["NyugyokuSeekValue"])));
 }
 
-bool DeclarationEngine::prepare_normal_engine(std::string& error) {
-    const std::string path = options["NormalEngine"], extra = options["NormalEngineOptions"];
-    if (path.empty())
-    {
-        error = "NormalEngine is not set. Moves without proof will be arbitrary legal moves.";
-        return false;
-    }
-    std::vector<std::pair<std::string, std::string>> list = {
+// 通常エンジンと、宣言を狙うエンジンに、共通して渡す設定
+DeclarationEngine::EngineOptions DeclarationEngine::common_options() const {
+    EngineOptions list = {
       {"Threads", std::to_string(i64(options["Threads"]))},
       {"USI_Hash", std::to_string(i64(options["USI_Hash"]))},
     };
     if (i64(options["MaxMovesToDraw"]) != 0)
         list.emplace_back("MaxMovesToDraw", std::to_string(i64(options["MaxMovesToDraw"])));
     // 個別の設定は後から送るので、上の値より優先される
-    for (const auto& item : split_options(extra))
+    for (const auto& item : split_options(options["NormalEngineOptions"]))
         list.push_back(item);
+    return list;
+}
 
+// 動いていないか、設定が変わっていたら、起動する。
+bool DeclarationEngine::prepare(Child& child, const std::string& path, const EngineOptions& list, std::string& error) {
     std::string key = path;
     for (const auto& [name, value] : list)
         key += "\n" + name + "=" + value;
-    if (normal.alive() && key == normalKey)
-        return normal.ready(error);
-    normalKey = key;
-    return normal.launch(path, list, error);
+    if (child.engine.alive() && key == child.key)
+        return child.engine.ready(error);
+    child.key = key;
+    return child.engine.launch(path, list, error);
+}
+
+bool DeclarationEngine::prepare_normal_engine(std::string& error) {
+    const std::string path = options["NormalEngine"];
+    if (path.empty())
+    {
+        error = "NormalEngine is not set. Moves without proof will be arbitrary legal moves.";
+        return false;
+    }
+    return prepare(normal, path, common_options(), error);
+}
+
+// 使わない設定ならtrue。
+bool DeclarationEngine::prepare_seek_engine(std::string& error) {
+    if (!use_seek_engine())
+    {
+        seek.engine.quit();
+        return true;
+    }
+    EngineOptions list = common_options();
+    list.emplace_back("PreferDeclaration", "true");
+    for (const auto& item : split_options(options["SeekEngineOptions"]))
+        list.push_back(item);
+    if (!prepare(seek, options["SeekEngine"], list, error))
+        return false;
+    // 無改造のやねうら王を指定すると、詰みで勝つ手を「宣言を狙う手」と取り違えてしまう
+    if (!seek.engine.has_option("PreferDeclaration"))
+    {
+        seek.engine.quit();
+        error = "It does not have the option PreferDeclaration.";
+        return false;
+    }
+    return true;
 }
 
 // ソルバに使ってよい時間。設定した上限と、この1手に使える時間の目安の半分の、小さいほう。
@@ -271,6 +366,32 @@ std::string DeclarationEngine::go_command(Color us, i64 used) const {
     return s;
 }
 
+// 宣言を狙う手番で、使ってよい時間(ミリ秒)。時間を指定されていなければ、上限なし。
+//  used    : この手番で、すでに使った時間
+//  started : この手番で狙い始めた。(usedの大部分は通常エンジンの1手分なので、目安からは引かない)
+i64 DeclarationEngine::seek_time(Color us, i64 used, bool started) const {
+    if (limits.movetime != 0)
+        return limits.movetime - used;
+    if (!limits.use_time_management())
+        return std::numeric_limits<i64>::max();
+    const i64 bonus  = limits.byoyomi[us] + limits.inc[us];
+    const i64 remain = limits.time[us] + bonus - used - i64(options["NyugyokuSeekMargin"]);  // これを超えると時間切れになる
+    const i64 target = limits.time[us] / 40 + bonus - (started ? 0 : used);                  // 1手に使う目安
+    return std::min(remain, target);
+}
+
+// 1手分のうち、percent%の量だけ考えさせるgoコマンド
+std::string DeclarationEngine::part_command(Color us, i64 used, bool started, int percent) const {
+    std::string s = "go";
+    if (limits.depth != 0)
+        s += " depth " + std::to_string(limits.depth);
+    if (limits.nodes != 0)
+        s += " nodes " + std::to_string(std::max<u64>(1, u64(limits.nodes) * u64(percent) / 100));
+    if (limits.movetime != 0 || limits.use_time_management())
+        s += " movetime " + std::to_string(std::max<i64>(1, seek_time(us, used, started) * percent / 100));
+    return s;
+}
+
 // 考えずに返す手。先読みがはずれたときと、通常エンジンが使えないときに使う。
 std::string any_legal_move(const Position& pos) {
     const MoveList<LEGAL_ALL> moves(pos);
@@ -279,25 +400,93 @@ std::string any_legal_move(const Position& pos) {
 
 // 通常エンジンの手。応答しなくなっていたら、1度だけ起動し直す。
 // それでもだめなら、時間切れや反則にならないように、合法手を1つ返す。
-std::string DeclarationEngine::ask_normal_engine(Position& root, TimePoint start, std::string& source) {
-    const auto pass = [](const std::string& line) { sync_cout << line << sync_endl; };
+std::string DeclarationEngine::ask_normal_engine(Position& root, const std::function<std::string()>& go, std::string& source,
+                                                 const UsiEngine::Lines& on_info) {
     for (int attempt = 0; attempt < 2; ++attempt)
     {
         std::string error;
-        if (!normal.alive() && !prepare_normal_engine(error))
+        if (!normal.engine.alive() && !prepare_normal_engine(error))
         {
             info("Error! : " + error);
             break;
         }
         // すでに停止の指示が来ているときは、考えさせずにすぐ手を返させる
-        const std::string go = threads.stop && !limits.infinite ? "go nodes 1" : go_command(root.side_to_move(), i64(now() - start));
-        const std::string move = normal.think(command, go, threads.stop, pass);
+        const std::string move = normal.engine.think(command, threads.stop && !limits.infinite ? "go nodes 1" : go(), threads.stop, on_info);
         if (!move.empty())
             return move;
         info("Error! : the normal engine has stopped responding");
     }
     source = "fallback";
     return any_legal_move(root);
+}
+
+// 詰みより宣言を選びながら、手を決める。(seek.h)
+SeekReport DeclarationEngine::seek_declaration(Position& root, const History& history, TimePoint start, std::string& source) {
+    const Color us    = root.side_to_move();
+    const auto  used  = [&] { return i64(now() - start); };
+    // 通常エンジンのinfoは、そのまま出力する。宣言を狙うエンジンの評価値には減点が入っているので、出力しない。
+    const auto  pass  = [](const std::string& line) { sync_cout << line << sync_endl; };
+    // 40%・40%・20%の配分のもとになる時間は、宣言を狙うと決めた時点で1度だけ求める。
+    i64         spent = used();  // その時点で、すでに使っていた時間
+    bool        begun = false;   // この手番で狙い始めた
+    const auto  part  = [&](int percent) { return part_command(us, spent, begun, percent); };
+
+    // 手数の上限が近いときは狙わない。詰ませるための手数を残しておく。
+    const int  max_moves = int(i64(options["MaxMovesToDraw"]));
+    const bool in_time   = max_moves == 0 || max_moves - root.game_ply() >= 2 * rule27.shortage(root, us).min_moves() + SeekReserve;
+
+    SeekActions actions;
+    actions.usual = [&](Effort effort) {
+        Evaluation e;
+        e.move = ask_normal_engine(root, [&] { return effort == Effort::Full ? go_command(us, used()) : part(SeekRest); }, source,
+                                   [&](const std::string& line) { pass(line); read_score(line, e); });
+        return e;
+    };
+    actions.choose = [&] {
+        Evaluation  e;
+        std::string last;
+        e.move = seek.engine.think(command, part(SeekPart), threads.stop, [&](const std::string& line) {
+            read_score(line, e);
+            if (line.find(" pv ") != std::string::npos)
+                last = line;
+        });
+        if (e.move.empty())
+            info("Error! : SeekEngine has stopped responding. It is not used until the next isready.");
+        // 宣言勝ちを読み切ったときだけ、読み筋を出力する
+        if (e.playable() && e.mate && e.score > 0)
+            pass(last);
+        return e;
+    };
+    actions.confirm = [&](const std::string& move) {
+        Evaluation e;
+        e.move = ask_normal_engine(root, [&] { return part(SeekPart) + " searchmoves " + move; }, source,
+                                   [&](const std::string& line) { pass(line); read_score(line, e); });
+        return e;
+    };
+    actions.repeats = [&](const std::string& move) {
+        const Move m = USIEngine::to_move(root, move);
+        if (!m.is_ok())
+            return false;
+        root.do_move(m);
+        const bool again = history.count(root.sfen(-1)) != 0;
+        root.undo_move(m);
+        return again;
+    };
+    actions.may_continue = [&](bool started) {
+        if (started && !begun)
+        {
+            begun = true;
+            spent = used();
+        }
+        return !threads.stop && seek_time(us, used(), begun) >= SeekMinimum * 100 / SeekPart;
+    };
+    // 前の手番から狙っているときに、時間がなければ、通常エンジンだけで指す
+    const bool enough = seek_time(us, spent, false) >= SeekMinimum * 100 / SeekRest;
+
+    const SeekReport r = seeker.decide(actions, in_time && enough);
+    if (r.sought)
+        source = "seek";
+    return r;
 }
 
 // 判断の内容を、infoで出力する。(将棋のGUIでの文字化けを避けるため、英数字だけを使う)
@@ -366,8 +555,15 @@ void DeclarationEngine::search() {
     record.decision = player->decide(*root, history, record.budget, depth_limit, &threads.stop);
     record.source   = name(record.decision.source);
     report(*root, record.decision, u64(now() - start));
-    if (record.decision.source == Source::Engine)
-        record.move = ask_normal_engine(*root, start, record.source);
+    if (record.decision.source == Source::Engine && !limits.infinite && seek.engine.alive()
+        && (record.decision.entered || seeker.is_seeking()))
+    {
+        record.seek = seek_declaration(*root, history, start, record.source);
+        record.move = record.seek->move;
+    }
+    else if (record.decision.source == Source::Engine)
+        record.move = ask_normal_engine(*root, [&] { return go_command(us, i64(now() - start)); }, record.source,
+                                        [](const std::string& line) { sync_cout << line << sync_endl; });
     else
         record.move = record.decision.source == Source::Declare ? "win" : to_usi_string(record.decision.move);
 

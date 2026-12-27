@@ -2,10 +2,12 @@
 #define NYUGYOKU_GAME_RECORD_H_INCLUDED
 
 #include <fstream>
+#include <optional>
 #include <string>
 
 #include "../../../types.h"
 #include "player.h"
+#include "seek.h"
 
 // 実戦の記録(仕様書11章)。1行に1つのJSONを書く(JSON Lines)。
 //  "type":"move" : 毎手番の記録
@@ -24,6 +26,7 @@ struct MoveRecord {
     bool        mate         = false;  // 指した後の局面で、相手に合法手がない
     u64         budget       = 0;      // ソルバに割り当てた時間(ミリ秒)。0なら無制限
     u64         milliseconds = 0;      // goを受け取ってから指すまでの時間(ミリ秒)
+    std::optional<SeekReport> seek;    // 宣言を狙うエンジンを使った手番の経過
 };
 
 class GameRecorder {

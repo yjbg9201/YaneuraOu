@@ -16,7 +16,7 @@ ENDS = {"declaration": "宣言", "mate": "詰み", "perpetual_check": "連続王
         "repetition": "千日手", "max_moves": "手数上限", "other": "その他(勝敗は不明)", "error": "エラー"}
 WINNERS = {"us": "勝ち", "them": "負け", "draw": "引き分け", "unknown": "", "none": ""}
 SOURCES = {"declare": "宣言", "strict": "厳格モードの証明", "normal": "通常モードの証明", "saved_strict": "保存した証明木(厳格)",
-           "saved_normal": "保存した証明木(通常)", "engine": "通常エンジン", "fallback": "異常時の代わりの手"}
+           "saved_normal": "保存した証明木(通常)", "engine": "通常エンジン", "seek": "宣言を狙うエンジン", "fallback": "異常時の代わりの手"}
 
 
 def load(paths):
@@ -86,7 +86,7 @@ def summarize(games):
             before = [m["source"] for m in g["moves"] if m["source"] != "declare"]
             last = before[-1] if before else ""
             return {"strict": "厳格モードの証明", "saved_strict": "厳格モードの証明", "normal": "通常モードの証明",
-                    "saved_normal": "通常モードの証明"}.get(last, "通常エンジンの指し手")
+                    "saved_normal": "通常モードの証明", "seek": "宣言を狙うエンジンの指し手"}.get(last, "通常エンジンの指し手")
         for name, c in collections.Counter(map(decided, group)).most_common():
             print(f"  {title}の決め手: {name:<12} {percent(c, len(group))}")
 
@@ -101,6 +101,15 @@ def summarize(games):
     print("\n[手の出所]  全", len(moves), "手番")
     for name, c in collections.Counter(m["source"] for m in moves).most_common():
         print(f"  {SOURCES.get(name, name):<14} {percent(c, len(moves))}")
+    tried = [m for m in moves if (m.get("seek") or {}).get("wish")]
+    if tried:
+        taken = sum(m["source"] == "seek" for m in tried)
+        checked = [m["seek"]["check"] for m in tried if m["seek"]["check"]]
+        print("\n[詰みより宣言を選ぶ]  宣言を狙うエンジンに選ばせた手番", len(tried))
+        print("  その手を指した手番      ", percent(taken, len(tried)))
+        print("  読み直しで、相手に勝ちがあると分かった手 ", percent(sum(c["mate"] and c["score"] <= 0 for c in checked), len(checked)))
+        began = [g for g in games if any(m["source"] == "seek" for m in g["moves"])]
+        print("  狙い始めた対局 ", len(began), "の終局: " + " , ".join(f"{k} {c}" for k, c in collections.Counter(label(g) for g in began).most_common()))
     print("\n[モードごとの結果]  入口判定を満たし、今すぐは宣言できない手番", len(entered))
     for mode, name in (("strict", "厳格"), ("normal", "通常")):
         searched = [m[mode] for m in entered if m[mode]]

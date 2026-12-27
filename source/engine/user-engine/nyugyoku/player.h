@@ -29,7 +29,7 @@ namespace YaneuraOu::Nyugyoku {
 // 通常モードの証明が得られたときの方針
 enum class Policy {
     A,  // 証明した手を採用し、詰みも受け入れる
-    B,  // 採用せず、通常エンジンに任せて宣言を狙い続ける
+    B,  // 採用せず、宣言を狙い続ける(宣言を狙うエンジンがあれば、それを使う。seek.h)
 };
 
 // 採用した手の出所(仕様書11章)
@@ -48,6 +48,7 @@ struct PlayerOptions {
     int    strict_percent = 70;         // ソルバに使う時間のうち、厳格モードに割り当てる割合。残りは通常モード(仕様書12章)
     int    filter_from    = 8;          // dがこれ以上なら、先にcamp_to_plusで探し、証明できなければ絞り込みなしで調べ直す
     u64    extract_ms     = 500;        // 証明木の取り出しにかけてよい時間
+    bool   skip_unused    = false;      // 方針Bのとき、採用しない通常モードの探索を省く(記録にも残らない)
     SolverOptions solver;               // 絞り込み(filter)は、上のfilter_fromに従って切り替えるので使わない
 };
 

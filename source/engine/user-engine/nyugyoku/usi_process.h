@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -68,12 +69,15 @@ class UsiEngine {
     std::string think(const std::string& position, const std::string& go, const std::atomic<bool>& stop, const Lines& on_info);
 
     bool alive() { return process && !process->closed(); }
+    // 起動したときに、この名前の設定があると答えた
+    bool has_option(const std::string& name) const { return optionNames.count(name) != 0; }
     void quit();
 
    private:
     bool wait_for(const std::string& word, int timeout_ms, std::string& error);
 
     std::unique_ptr<ChildProcess> process;
+    std::set<std::string>         optionNames;
 };
 
 }  // namespace YaneuraOu::Nyugyoku

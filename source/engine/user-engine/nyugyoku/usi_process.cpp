@@ -321,14 +321,18 @@ bool UsiEngine::wait_for(const std::string& word, int timeout_ms, std::string& e
         {
             if (*line == word)
                 return true;
+            // "option name 名前 type …"
+            const auto type = line->find(" type ");
+            if (line->compare(0, 12, "option name ") == 0 && type != std::string::npos && type > 12)
+                optionNames.insert(line->substr(12, type - 12));
         }
         else if (process->closed())
         {
-            error = "通常エンジンが、" + word + "を返す前に終了した";
+            error = "エンジンが、" + word + "を返す前に終了した";
             return false;
         }
     }
-    error = "通常エンジンが、" + word + "を返さない";
+    error = "エンジンが、" + word + "を返さない";
     return false;
 }
 
@@ -341,6 +345,7 @@ bool UsiEngine::launch(const std::string& path, const std::vector<std::pair<std:
         process.reset();
         return false;
     }
+    optionNames.clear();
     process->send("usi");
     const bool ok = wait_for("usiok", 30000, error);
     if (!ok)
@@ -356,7 +361,7 @@ bool UsiEngine::launch(const std::string& path, const std::vector<std::pair<std:
 bool UsiEngine::ready(std::string& error) {
     if (!alive())
     {
-        error = "通常エンジンが動いていない";
+        error = "エンジンが動いていない";
         return false;
     }
     process->send("isready");

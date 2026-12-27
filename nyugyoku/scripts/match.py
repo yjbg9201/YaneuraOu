@@ -6,6 +6,7 @@
 使い方の例:
   match.py --normal YaneuraOu-by-gcc --normal-options "EvalDir=eval;FV_SCALE=24" --starts starts.tsv --out resultA --policy A
   match.py (同じ引数) --starts resultA/fallen.tsv --out resultB --policy B
+  match.py (同じ引数) --starts starts.tsv --out resultS --policy B --seek 改造版のやねうら王 (方針Bで、詰みより宣言を選ぶ)
 
 --starts : 開始局面(タブ区切り)。1列目が番号、2列目がUSIのpositionコマンドの中身("startpos moves …" か "sfen … moves …")。
            手番側を、宣言ソルバを組み込んだエンジンが持つ。
@@ -93,12 +94,12 @@ def play(us, them, start, args):
         if not board.is_legal(board.move_from_usi(m)):
             raise RuntimeError("開始局面の手順に、合法手でない手がある: " + m)
         board.push_usi(m); visit()
-    first, our_color, spent = len(moves), board.turn, [0.0, 0.0]
+    first, our_color, spent, slowest = len(moves), board.turn, [0.0, 0.0], [0.0, 0.0]
     line, refused = list(moves), 0
 
     def result(end, winner):
         return {"end": end, "winner": winner, "plies": len(line) - first, "position": head + (" moves " + " ".join(line) if line else ""),
-                "refused_resigns": refused, "seconds": [round(s, 2) for s in spent]}
+                "refused_resigns": refused, "seconds": [round(s, 2) for s in spent], "slowest": [round(s, 3) for s in slowest]}
 
     while True:
         ours = board.turn == our_color
@@ -119,6 +120,7 @@ def play(us, them, start, args):
         position = head + (" moves " + " ".join(line) if line else "")
         move, seconds = (us if ours else them).go(position, args.go)
         spent[0 if ours else 1] += seconds
+        slowest[0 if ours else 1] = max(slowest[0 if ours else 1], seconds)
         if move == "win":
             if not board.is_nyugyoku():
                 return result("illegal", "them" if ours else "us")
@@ -145,7 +147,9 @@ def worker(index, args, jobs, results):
         us = Usi(os.path.abspath(args.engine),
                  [("Threads", 1), ("USI_Hash", args.hash), ("NormalEngine", normal), ("NormalEngineOptions", args.normal_options),
                   ("NyugyokuPolicy", args.policy), ("NyugyokuTime", args.solver_ms), ("NyugyokuHash", args.solver_hash),
-                  ("NyugyokuMaxDepth", args.max_depth), ("NyugyokuLog", log)] + pairs(args.engine_options), args.out)
+                  ("NyugyokuMaxDepth", args.max_depth), ("NyugyokuLog", log)]
+                 + ([("SeekEngine", os.path.abspath(args.seek)), ("SeekEngineOptions", args.seek_options)] if args.seek else [])
+                 + pairs(args.engine_options), args.out)
     them = Usi(normal, common + [("ResignValue", 99999)], os.path.dirname(normal))
     reader = open(log, encoding="utf-8")
     reader.seek(0, os.SEEK_END)
@@ -182,6 +186,8 @@ def main():
     ap.add_argument("--normal", required=True, help="通常エンジン(無改造のやねうら王)の実行ファイル")
     ap.add_argument("--normal-options", default="", help="通常エンジンの設定。名前=値;名前=値")
     ap.add_argument("--engine-options", default="", help="宣言ソルバを組み込んだエンジンの、追加の設定")
+    ap.add_argument("--seek", default="", help="方針Bで宣言を狙うエンジン(PreferDeclarationのあるやねうら王)の実行ファイル")
+    ap.add_argument("--seek-options", default="", help="宣言を狙うエンジンだけに渡す設定。通常エンジンの設定に加えて渡す")
     ap.add_argument("--starts", required=True); ap.add_argument("--out", required=True)
     ap.add_argument("--policy", choices=("A", "B", "none"), default="A", help="noneなら、宣言ソルバを使わない(比較の基準)")
     ap.add_argument("--go", default="go btime 0 wtime 0 byoyomi 1000", help="毎手番に送るgoコマンド")
