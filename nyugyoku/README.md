@@ -1,6 +1,6 @@
 # 宣言ソルバ
 
-入玉宣言ソルバの仕様書（初稿、2026-12-25）の段階1〜5の実装。やねうら王のコミット `78a977e` を土台にしている。
+入玉宣言ソルバの仕様書（初稿、2026-12-25）の段階1〜5と、その後に加えた段階6の実装。やねうら王のコミット `78a977e` を土台にしている。
 
 | 段階 | 内容 | 結果 |
 |---|---|---|
@@ -8,7 +8,8 @@
 | 3 | df-pnと置換表 | [REPORT-stage3.md](REPORT-stage3.md) |
 | 4 | 3方式、下限による枝刈り、絞り込み | [REPORT-stage4.md](REPORT-stage4.md) |
 | 5 | 通常エンジンとの連携、方針A/B、実戦の記録 | [REPORT-stage5.md](REPORT-stage5.md) |
-| 検討 | 通常エンジンに、詰みより宣言を選ばせる試作（本体には未採用） | [STUDY-prefer-declaration.md](STUDY-prefer-declaration.md) |
+| 検討 | 通常エンジンに、詰みより宣言を選ばせる試作 | [STUDY-prefer-declaration.md](STUDY-prefer-declaration.md) |
+| 6 | 方針Bで、詰みより宣言を選ぶ仕組み（検討の結果を採用） | [REPORT-stage6.md](REPORT-stage6.md) |
 
 ## 対局で使う
 
@@ -21,18 +22,39 @@
 | `NormalEngine` | 通常エンジンの実行ファイル | なし |
 | `NormalEngineOptions` | 通常エンジンに渡す設定。`EvalDir=eval;FV_SCALE=24` のように `;` で区切る | なし |
 | `Threads`、`USI_Hash` | 通常エンジンにそのまま渡す。宣言ソルバは1スレッドで動く | 4、1024 |
-| `NyugyokuPolicy` | 方針。`A` は通常モードの証明を採用して詰みも受け入れ、`B` は採用せず宣言を狙い続ける | `A` |
+| `NyugyokuPolicy` | 方針。`A` は通常モードの証明を採用して詰みも受け入れ、`B` は採用せず宣言を狙い続ける。`B` は `SeekEngine` と組み合わせて使う | `A` |
 | `NyugyokuMaxDepth` | 残り手数 d の上限 | 8 |
 | `NyugyokuTime` | 1手あたり、ソルバに使う時間の上限（ミリ秒）。1手に使える時間の目安の半分も超えない | 3000 |
 | `NyugyokuStrictPercent` | そのうち、厳格モードに割り当てる割合（%） | 70 |
 | `NyugyokuHash` | ソルバの置換表（MB） | 256 |
 | `NyugyokuLog` | 記録（JSON Lines）の出力先 | なし |
 | `MaxMovesToDraw` | この手数で引き分けになる規定があるときの手数。0なら規定なし。通常エンジンにも渡す | 0 |
+| `SeekEngine` | 方針Bで宣言を狙うエンジンの実行ファイル。空なら使わない。下の「詰みより宣言を選ぶ」を参照 | なし |
+| `SeekEngineOptions` | `SeekEngine` だけに渡す設定。`NormalEngineOptions` に加えて渡す | なし |
+| `NyugyokuSeekValue` | 通常エンジンの評価値がこれ以上なら、勝勢とみなして宣言を狙う。評価関数を変えたら調整する | 3000 |
+| `NyugyokuSeekMargin` | 時間を指定された対局で、宣言を狙う手番に残しておく時間（ミリ秒）。秒読みがこれ以下だと、宣言を狙わない | 1200 |
 
 - ソルバが使った時間は、通常エンジンに渡す持ち時間から差し引く。
 - 通常エンジンが落ちたら、1度だけ起動し直す。それでも動かなければ、合法手を1つ返す（記録の出所は `fallback`）。
 - d=8 以上では、先に宣言側の手を `camp_to_plus` に絞って探し、証明できなければ、絞らずに調べ直す。
 - 先読み（ponder）はしない。
+
+### 詰みより宣言を選ぶ
+
+通常エンジンは詰みと宣言を区別しないので、方針Bにしただけでは、ほとんどの勝ちが詰みになる。宣言で勝たせるには、詰みより宣言を優先する設定 `PreferDeclaration` のあるやねうら王を `SeekEngine` に指定する。この設定は、ブランチ `claude/prefer-declaration` にある。
+
+1. ブランチ `claude/prefer-declaration` のやねうら王を、通常エンジンと同じ構成（評価関数の種類とCPU）でビルドする。標準のHalfKPの評価関数なら、そのブランチの `source/` で `make normal YANEURAOU_EDITION=YANEURAOU_ENGINE_NNUE TARGET_CPU=AVX2 COMPILER=clang++`
+2. `SeekEngine` に、その実行ファイルを指定する。評価関数などの設定は、`NormalEngineOptions` と同じものが自動で渡る
+3. `NyugyokuPolicy` を `B` にする
+
+通常エンジンには、無改造のやねうら王をそのまま使う。このブランチのやねうら王は、設定がオフなら無改造と同じ動きをするので、両方に同じ実行ファイルを指定してもよい。
+
+- 通常エンジンが勝勢と見るまでは、通常エンジンの手を指す。勝勢になったら、`SeekEngine` に手を選ばせ、通常エンジンで読み直して、勝勢が保たれるときだけ指す。指せなければ、通常エンジンの手（詰みを含む）を指す。
+- 秒読みだけの対局で、通常エンジンが時間を使い切ったときは、次の手番から狙い始める。
+- `MaxMovesToDraw` を指定した対局では、上限が近づくと狙うのをやめて、詰みで勝ちにいく。
+- `SeekEngine` を使うときは、採用しない通常モードの探索を省く。記録の `normal` は `null` になる。
+- `SeekEngine` が落ちたら、次の対局の準備（`isready`）までは使わず、通常エンジンだけで指す。
+- 評価関数と置換表のメモリが、`SeekEngine` の分も必要になる。
 
 ### 記録と集計
 
@@ -42,7 +64,7 @@
 python3 nyugyoku/scripts/summarize.py 記録.jsonl
 ```
 
-審判つきで対局させ、開始局面の一覧から記録を集めるには、次のようにする（`pip install cshogi` が必要）。`--policy B` に変え、`--starts` に `resultA/fallen.tsv` を渡すと、通常モードに落ちた局面から方針Bで指し継ぐ。`--policy none` なら、比較の基準として、宣言ソルバを使わずに指す。
+審判つきで対局させ、開始局面の一覧から記録を集めるには、次のようにする（`pip install cshogi` が必要）。`--policy B` に変え、`--starts` に `resultA/fallen.tsv` を渡すと、通常モードに落ちた局面から方針Bで指し継ぐ。`--policy none` なら、比較の基準として、宣言ソルバを使わずに指す。`--policy B --seek 実行ファイル` なら、詰みより宣言を選ぶ。
 
 ```bash
 python3 nyugyoku/scripts/match.py --normal ./YaneuraOu --normal-options "EvalDir=eval;FV_SCALE=24" --starts nyugyoku/testdata/starts_natural.tsv --out resultA --policy A
@@ -62,8 +84,9 @@ python3 nyugyoku/scripts/summarize.py --compare resultA/games.jsonl resultB/game
 | `game`、`ply`、`sfen` | 対局の番号、何手目か、指す前の局面 |
 | `entry` | 入口判定を満たしたか |
 | `strict`、`normal` | 厳格・通常モードの結果。`result` は `proven`（証明）・`disproven`（反証）・`unknown`（不明）。`d`、`nodes`、`ms` は残り手数、ノード数、時間。調べていなければ `null` |
-| `move`、`source` | 指した手と出所。`declare`（宣言）、`strict`、`normal`、`saved_strict`・`saved_normal`（保存した証明木）、`engine`（通常エンジン） |
+| `move`、`source` | 指した手と出所。`declare`（宣言）、`strict`、`normal`、`saved_strict`・`saved_normal`（保存した証明木）、`engine`（通常エンジン）、`seek`（`SeekEngine` が選んだ手） |
 | `proof_d`、`mate` | 採用した証明の残り手数、指した手で相手の合法手がなくなったか |
+| `seek` | `SeekEngine` を使った手番だけにある。`usual` は通常エンジン、`wish` は `SeekEngine`、`check` は読み直しの、それぞれの手と評価値。探索しなかったものは `null` |
 | `end`（対局ごと） | 終局の種類。`declaration`（宣言勝ち）、`mate`（詰み勝ち）、`other`（その他） |
 | `fell_to_normal`、`returned_to_strict`（対局ごと） | 通常モードに落ちた回数と、その後に厳格モードへ戻れた回数 |
 
@@ -87,8 +110,8 @@ nyugyoku/scripts/run_checks.sh
 | なし | 段階1・2。d=0,2 まで | 1分 |
 | `solver` | 段階3・4のソルバを、一部の局面で調べる | 1分 |
 | `solver-full` | 段階3・4のソルバを、全局面・全方式で調べる | 15分 |
-| `engine` | 段階5の対局用エンジンを調べる | 1分 |
-| `engine-full` | 段階5の対局用エンジンを、全局面で調べる | 4分 |
+| `engine` | 段階5・6の対局用エンジンを調べる | 1分 |
+| `engine-full` | 段階5・6の対局用エンジンを、全局面で調べる | 4分 |
 | `deep` | 参照実装で d=4,6 の正解データを計算し直す | 30分 |
 | `power` | テスト局面の検出力を測る | 30秒 |
 | `measure` | 段階4の性能の表を測り直す。ほかの処理を止めて実行する | 25分 |
@@ -137,6 +160,7 @@ python3 nyugyoku/scripts/crosscheck_thirdparty.py nyugyoku/testdata/truth.jsonl
 | `proposition.h` | モード、3値の結果、絞り込みの種類、証明木の型 |
 | **対局用エンジン** | |
 | `player.h/.cpp` | 1手ごとの判断。仕様書5章の流れ、方針A/B、証明木の保存と続行 |
+| `seek.h/.cpp` | 方針Bで、詰みより宣言を選ぶ判断 |
 | `entry_condition.h` | 入口判定 `EntryCondition` |
 | `declaration_engine.h/.cpp` | USIエンジン。時間の配分、通常エンジンとのやり取り |
 | `usi_process.h/.cpp` | 別プロセスのUSIエンジンの起動と通信（Linux・macOS・Windows） |
@@ -152,6 +176,7 @@ python3 nyugyoku/scripts/crosscheck_thirdparty.py nyugyoku/testdata/truth.jsonl
 | `stage4_tests.*` | 下限の根拠、設定の全組み合わせ、絞り込みの検査 |
 | `stage4_compare.*` | 設定ごとの性能比較と、制限時間ごとに届く深さの測定 |
 | `stage5_tests.*` | 場面ごとの判断と、証明した勝ちを最後まで実現できることの検査 |
+| `stage6_tests.*` | 詰みより宣言を選ぶ判断の検査 |
 | `solve_command.*` | 1局面を解いて、結果・読み筋・証明木を出力する |
 | `mutants.*` | テスト局面の検出力の測定と、局面の収集 |
 | `random_position.*`、`test_util.h`、`solver_test_util.h`、`solver_args.h`、`command.*` | 局面のランダム生成、共通の道具、`user` コマンドの窓口 |

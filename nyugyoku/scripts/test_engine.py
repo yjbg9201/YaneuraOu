@@ -355,12 +355,12 @@ def test_seek(engine, folder):
     expect(g.gos()[0][3:] == ["go nodes 400 searchmoves " + WISH] and len(g.gos()[1]) == 2, "狙っている手番では、1手分の探索を省く")
     g.go("startpos", nodes)
     expect(len(g.gos()[1]) == 3, "玉が一時的に敵陣の外に出ても、続けて狙う")
+    g.send("position sfen " + HARD); g.send("go infinite"); time.sleep(0.3); g.send("stop"); g.wait("bestmove", 5)
+    expect(len(g.gos()[1]) == 3, "狙っている最中でも、無制限の探索では、宣言を狙わない")
     # 対局が変わったら、前の対局の状態を持ち越さない
     g.ready()
     g.go("startpos", nodes)
     expect(len(g.gos()[1]) == 3, "次の対局の入玉前は、宣言を狙わない")
-    g.send("position sfen " + HARD); g.send("go infinite"); time.sleep(0.3); g.send("stop"); g.wait("bestmove", 5)
-    expect(len(g.gos()[1]) == 3, "無制限の探索では、宣言を狙わない")
     expect(g.quit() == 0 and g.sought()[-1] == "<end>", "quitで、宣言を狙うエンジンも終わる")
     rows = [r for r in map(json.loads, open(log, encoding="utf-8")) if r["type"] == "move"]
     expect([r["source"] for r in rows] == ["engine", "seek", "seek", "seek", "engine"], "記録の出所: " + str([r["source"] for r in rows]))
@@ -428,6 +428,7 @@ def test_seek_time(engine, folder):
     t = time.time()
     g.send("stop")
     expect(g.wait("bestmove", 3) == "bestmove " + NORMAL and time.time() - t < 1, "停止の指示が来たら、確かめていない手は指さない")
+    expect(g.gos() == (["go nodes 1000"], ["go nodes 400"]), "停止の指示の後は、新しい探索を始めない: " + str(g.gos()))
     g.quit()
 
 
